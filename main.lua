@@ -1,6 +1,6 @@
--- LoopXCode - FlyUI loader (v1.4.1)
-local PRIMARY  = "https://raw.githubusercontent.com/LoopXCodeReal/fly-ui-4k7d/refs/heads/main/Fly_WASD_AllMaps_UI.lua"
-local FALLBACK = "https://cdn.jsdelivr.net/gh/LoopXCodeReal/fly-ui-4k7d@main/Fly_WASD_AllMaps_UI.lua"
+-- LoopXCode - FlyUI loader (v1.5.1)
+local PRIMARY  = "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua"
+local FALLBACK = "https://cdn.jsdelivr.net/gh/people403/fly-ui@main/Fly_WASD_AllMaps_UI.lua"
 
 -- 1000-byte floor rejects HTML error pages and truncated responses that would
 -- otherwise blow up in loadstring with a useless syntax error.
@@ -37,4 +37,4 @@ if not ok then
     return
 end
 
-print("[FlyUI] v1.4.1 ready - F fly, I invis, G god, V esp")
+print("[FlyUI] v1.5.1 ready - F fly, I invis, G god, V esp")

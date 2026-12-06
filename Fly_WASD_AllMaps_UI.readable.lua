@@ -47,6 +47,11 @@ local state = {
     godHealthConn = nil,
     godStateConn = nil,
     godHooks = false,
+    godHum = nil,
+    godShared = nil,
+    godPinAt = 0,
+    invisTick = 0,
+    proxTick = 0,
     proxConn = nil,
     proxApplied = setmetatable({}, { __mode = "k" }),
     espConn = nil,
@@ -80,7 +85,6 @@ local M
 local destroy
 local updateUI
 local gui
-local godBusy = false
 
 local function connect(signal, fn)
     local connection = signal:Connect(fn)
@@ -305,8 +309,13 @@ local function startInvisLoop()
             hideAsset(inst)
         end
     end)
-    state.invisConn = RunService.RenderStepped:Connect(function()
+    state.invisConn = RunService.Heartbeat:Connect(function()
         if not state.invisible then return end
+        -- 10 Hz is enough: transparency persists between frames, and scanning
+        -- every descendant at 60 Hz was the frame-time cost in busy rigs.
+        local now = os.clock()
+        if now - state.invisTick < 0.1 then return end
+        state.invisTick = now
         local c = getCharacter()
         if not c then return end
         for _, inst in ipairs(c:GetDescendants()) do
@@ -387,7 +396,13 @@ end
 
 local function startProximityLoop()
     stopProximityLoop()
-    state.proxConn = RunService.Heartbeat:Connect(stepProximity)
+    state.proxConn = RunService.Heartbeat:Connect(function()
+        if not state.invisible then return end
+        local now = os.clock()
+        if now - state.proxTick < 0.2 then return end
+        state.proxTick = now
+        stepProximity()
+    end)
 end
 
 local function hardenHumanoid(hum)
@@ -417,10 +432,7 @@ local function relaxHumanoid(hum)
 end
 
 local function setHealthSafe(hum, value)
-    godBusy = true
-    local ok = pcall(function() hum.Health = value end)
-    godBusy = false
-    return ok
+    return (pcall(function() hum.Health = value end))
 end
 
 local function installGodHooks()
@@ -428,69 +440,95 @@ local function installGodHooks()
     if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
         return false
     end
-    local ok = pcall(function()
-        if typeof(getrawmetatable) ~= "function" then return end
-        local mt = getrawmetatable(game)
-        if type(mt) ~= "table" then return end
-        local wasReadonly = nil
-        if typeof(isreadonly) == "function" then
-            pcall(function() wasReadonly = isreadonly(mt) end)
+    if typeof(getrawmetatable) ~= "function" then return false end
+
+    local genvTable = nil
+    if typeof(getgenv) == "function" then
+        pcall(function() genvTable = getgenv() end)
+    end
+
+    local shared = nil
+    if type(genvTable) == "table" then
+        shared = genvTable.__FlyUIGodHooks
+    end
+    if type(shared) == "table" then
+        -- A previous load of this script already hooked __namecall. Reuse that
+        -- hook and point it at the new state instead of stacking a second one,
+        -- which compounds the per-namecall cost for the whole game.
+        shared.owner = state
+        state.godShared = shared
+        state.godHooks = true
+        return true
+    end
+
+    local mt = getrawmetatable(game)
+    if type(mt) ~= "table" then return false end
+
+    -- Capture the raw function BEFORE hooking. On executors where
+    -- hookmetamethod returns the hook it just installed, storing that return
+    -- value as "the original" makes every namecall call itself: the client
+    -- deadlocks on the first property write. That was the freeze.
+    local original = rawget(mt, "__namecall")
+    if type(original) ~= "function" then return false end
+
+    shared = { owner = state, hum = nil }
+    if type(genvTable) == "table" then
+        genvTable.__FlyUIGodHooks = shared
+    end
+    state.godShared = shared
+
+    local wasReadonly = false
+    if typeof(isreadonly) == "function" then
+        pcall(function() wasReadonly = isreadonly(mt) end)
+    end
+    if typeof(setreadonly) == "function" then
+        pcall(function() setreadonly(mt, false) end)
+    end
+
+    local depth = 0
+    local function hook(self, ...)
+        local owner = shared.owner
+        if depth > 0 or not owner or not owner.god then
+            return original(self, ...)
         end
-        if typeof(setreadonly) == "function" then
-            pcall(function() setreadonly(mt, false) end)
-        end
-        local oldNamecall = rawget(mt, "__namecall")
-        local oldNewindex = rawget(mt, "__newindex")
-        local wrap = function(fn)
-            if typeof(newcclosure) == "function" then
-                return newcclosure(fn)
+        depth = 1
+        if self == shared.hum then
+            local method = getnamecallmethod()
+            if method == "TakeDamage" or method == "BreakJoints" then
+                depth = 0
+                return nil
             end
-            return fn
-        end
-        local function isOurHumanoid(inst)
-            if typeof(inst) ~= "Instance" then return false end
-            if not inst:IsA("Humanoid") then return false end
-            local char = getCharacter()
-            return char ~= nil and inst.Parent == char
-        end
-        if type(oldNamecall) == "function" then
-            local hooked = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-                local method = getnamecallmethod()
-                if state.god and not godBusy and isOurHumanoid(self) then
-                    if method == "TakeDamage" or method == "BreakJoints" then
-                        return nil
-                    elseif method == "ChangeState" then
-                        local first = ...
-                        if first == Enum.HumanoidStateType.Dead
-                            or first == Enum.HumanoidStateType.Ragdoll
-                            or first == Enum.HumanoidStateType.FallingDown then
-                            return nil
-                        end
-                    end
+            if method == "ChangeState" then
+                local nextState = ...
+                if nextState == Enum.HumanoidStateType.Dead
+                    or nextState == Enum.HumanoidStateType.Ragdoll
+                    or nextState == Enum.HumanoidStateType.FallingDown then
+                    depth = 0
+                    return nil
                 end
-                return oldNamecall(self, ...)
-            end))
-            if type(hooked) == "function" then
-                oldNamecall = hooked
             end
         end
-        if type(oldNewindex) == "function" then
-            hookmetamethod(game, "__newindex", wrap(function(self, key, value)
-                if state.god and not godBusy and isOurHumanoid(self) then
-                    if key == "Health" and type(value) == "number" and value < self.MaxHealth then
-                        value = self.MaxHealth
-                    elseif key == "MaxHealth" and type(value) == "number" and value <= 0 then
-                        value = self.MaxHealth
-                    end
-                end
-                return oldNewindex(self, key, value)
-            end))
-        end
-        if typeof(setreadonly) == "function" and wasReadonly == true then
-            pcall(function() setreadonly(mt, true) end)
-        end
-    end)
-    state.godHooks = ok
+        local a, b, c, d = original(self, ...)
+        depth = 0
+        return a, b, c, d
+    end
+
+    local wrapped = hook
+    if typeof(newcclosure) == "function" then
+        pcall(function() wrapped = newcclosure(hook) end)
+    end
+
+    local ok = pcall(hookmetamethod, game, "__namecall", wrapped)
+    if typeof(setreadonly) == "function" and wasReadonly then
+        pcall(function() setreadonly(mt, true) end)
+    end
+
+    if ok then
+        state.godHooks = true
+    else
+        if type(genvTable) == "table" then genvTable.__FlyUIGodHooks = nil end
+        state.godShared = nil
+    end
     return ok
 end
 
@@ -505,6 +543,8 @@ local function pinGod()
     if not state.god then return end
     local hum = godTarget()
     if not hum then return end
+    state.godHum = hum
+    if state.godShared then state.godShared.hum = hum end
     hardenHumanoid(hum)
     if hum.Health < hum.MaxHealth or hum.Health <= 0 then
         setHealthSafe(hum, math.max(hum.MaxHealth, 1))
@@ -524,6 +564,8 @@ local function stopGodLoop()
         state.godStateConn:Disconnect()
         state.godStateConn = nil
     end
+    state.godHum = nil
+    if state.godShared then state.godShared.hum = nil end
 end
 
 local function startGodLoop()
@@ -533,15 +575,16 @@ local function startGodLoop()
     if hum then
         hardenHumanoid(hum)
         setHealthSafe(hum, math.max(hum.MaxHealth, 1))
+        state.godHum = hum
+        if state.godShared then state.godShared.hum = hum end
         state.godHealthConn = hum.HealthChanged:Connect(function()
             if not state.god then return end
-            local h = godTarget()
-            if h then
-                hardenHumanoid(h)
-                if h.Health < h.MaxHealth then
-                    setHealthSafe(h, math.max(h.MaxHealth, 1))
-                end
-            end
+            -- Never write Health from inside HealthChanged: the write fires the
+            -- same signal and the two handlers ping-pong at frame rate.
+            local now = os.clock()
+            if now - state.godPinAt < 0.1 then return end
+            state.godPinAt = now
+            task.defer(pinGod)
         end)
         state.godStateConn = hum.StateChanged:Connect(function(_, newState)
             if not state.god then return end
@@ -563,14 +606,24 @@ end
 local function setInvisible(on)
     on = not not on
     if on == state.invisible then return true end
-    if on and not getCharacter() then awaitCharacter(5) end
-    local char = getCharacter()
-    if on and not char then return false, "no character" end
     state.invisible = on
+    updateUI()
     if on then
         startInvisLoop()
         startProximityLoop()
+        if not getCharacter() then
+            -- Click before spawn: wait on a separate thread so the button and
+            -- the panel never look dead while the character loads.
+            task.spawn(function()
+                awaitCharacter(5)
+                if state.invisible and LocalPlayer.Character then
+                    startInvisLoop()
+                    startProximityLoop()
+                end
+            end)
+        end
     else
+        local char = getCharacter()
         stopInvisLoop()
         stopProximityLoop()
         if char then
@@ -669,13 +722,22 @@ end
 
 local function startFly()
     if state.flying then return true end
-    if not getParts() then awaitCharacter(3) end
-    local hum = getParts()
-    if not hum then return false, "no live character" end
     state.flying = true
-    hum.PlatformStand = true
-    state.flyConn = RunService.Heartbeat:Connect(stepFly)
     updateUI()
+    task.spawn(function()
+        if not getParts() then awaitCharacter(3) end
+        local hum = getParts()
+        if not hum or not state.flying then
+            if state.flying and not hum then
+                state.flying = false
+                updateUI()
+            end
+            return
+        end
+        hum.PlatformStand = true
+        if state.flyConn then state.flyConn:Disconnect() end
+        state.flyConn = RunService.Heartbeat:Connect(stepFly)
+    end)
     return true
 end
 
@@ -1259,7 +1321,13 @@ godButton.Activated:Connect(function() safeCall("GOD", toggleGodMode) end)
 espButton.Activated:Connect(function() safeCall("ESP", toggleEsp) end)
 
 connect(UserInputService.InputBegan, function(input, gameProcessed)
-    if gameProcessed then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    -- "Focus bug" fix: gate on an actual text field, not on gameProcessed.
+    -- gameProcessed is true when any GUI (including this panel) sinks input,
+    -- which would silently eat hotkeys/movement. TextBox focus is the only
+    -- case where we must not steal keys from the player.
+    local focused = UserInputService:GetFocusedTextBox()
+    if focused then return end
     if input.KeyCode == CONFIG.toggleKey then safeCall("FLY", toggleFly) return end
     if input.KeyCode == CONFIG.invisKey then safeCall("INVIS", toggleInvisible) return end
     if input.KeyCode == CONFIG.godKey then safeCall("GOD", toggleGodMode) return end
@@ -1281,6 +1349,9 @@ connect(UserInputService.WindowFocusReleased, function()
     for name in pairs(keys) do
         keys[name] = false
     end
+    dragging = false
+    dragStart = nil
+    sliding = false
 end)
 
 local function bindCharacter(char)
@@ -1371,7 +1442,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.4.1",
+    version = "1.5.1",
     state = state,
     keys = keys,
     config = CONFIG,
