@@ -1,0 +1,1 @@
+task.wait(3) local d=shared and shared.LXC_FinderDebug return {epoch=getgenv().LoopXCode_RunEpoch,loaded=d~=nil,debug=d and {source=d.source,init=d.init,dbCount=d.dbCount,liveCount=d.liveCount,dbSetError=d.dbSetError,liveSetError=d.liveSetError,detectError=d.detectError} or nil}

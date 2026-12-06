@@ -1,0 +1,1 @@
+local g=getgenv() local c=g.LoopXCode_WindUILib.Creator local v=c.Icon("mouse-pointer-click") local t=v[2] local out={} if type(t)=="table" then for k,x in pairs(t) do out[#out+1]=tostring(k).."="..type(x)..":"..tostring(x):sub(1,120) end end return out

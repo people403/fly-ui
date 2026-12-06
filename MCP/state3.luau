@@ -1,0 +1,1 @@
+local H=getgenv().ElenaHub local s=H.bossBotStats() local p=game.Players.LocalPlayer return {on=s.on,last=s.last,cycles=s.cycles,zone=not not p:GetAttribute('ZoneBossActive'),pos=(p.Character and p.Character:FindFirstChild('HumanoidRootPart') or nil) and p.Character.HumanoidRootPart.Position or 'none'}

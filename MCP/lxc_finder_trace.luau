@@ -1,0 +1,1 @@
+task.wait(2) local d=shared and shared.LXC_FinderDebug local o={epoch=getgenv().LoopXCode_RunEpoch} if d then for k,v in pairs(d) do if k=="finderErr" then o[k]=tostring(v):sub(1,1200) else o[k]=tostring(v) end end end return o

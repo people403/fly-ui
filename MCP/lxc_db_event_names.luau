@@ -1,0 +1,1 @@
+local g=getgenv() local out={n=0,found={}} for _,e in ipairs(g.LoopXCode_FinderDbEntries or {}) do out.n+=1 if string.find(e.name,'Turkey',1,true) or string.find(e.name,'Gobbler',1,true) then out.found[#out.found+1]={name=e.name,biome=e.biome,turkey=e.isTurkey} end end return out

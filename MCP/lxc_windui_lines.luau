@@ -1,0 +1,1 @@
+local src=getgenv().LoopXCode_WindUISrc if type(src)~="string" then return "no src" end local lines={} for line in src:gmatch("[^\n]+") do lines[#lines+1]=line end local out={} for i=11488,11500 do out[#out+1]=i..": "..tostring(lines[i] or "") end return table.concat(out,"\n")

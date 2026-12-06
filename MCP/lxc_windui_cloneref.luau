@@ -1,0 +1,1 @@
+local src=getgenv().LoopXCode_WindUISrc if type(src)~="string" then return "no src" end local out={} local i=0 for line in src:gmatch("[^\n]+") do i=i+1 if line:find("cloneref",1,true) then out[#out+1]=i..": "..line:sub(1,200) if #out>=30 then break end end end return table.concat(out,"\n")

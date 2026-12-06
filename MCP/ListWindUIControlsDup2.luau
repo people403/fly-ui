@@ -1,0 +1,7 @@
+local H=game:GetService("HttpService")
+local lp=game.Players.LocalPlayer
+local function parent() local ok,r=pcall(function() return gethui and gethui() or game:GetService("CoreGui") end) if ok and r then return r end return lp:WaitForChild("PlayerGui") end
+local screen=nil for _,o in ipairs(parent():GetChildren()) do if o:IsA("ScreenGui") and o.Name=="WindUI" then local vis=0 for _,d in ipairs(o:GetDescendants()) do if d:IsA("GuiObject") and d.Visible then vis+=1 end end if vis>50 then screen=o end end end
+local out={}
+if screen then for _,d in ipairs(screen:GetDescendants()) do if d:IsA("TextLabel") and d.Visible then local t=tostring(d.Text):lower() if t:find("auto steal") or t:find("steal filter") or t:find("steal rarity") or t:find("steal min weight") or t:find("steal custom name") or t:find("auto equip best speed") or t:find("steal priority") or t:find("steal reel") or t:find("current target") then local p=d.Parent local anc=nil local q=p while q and q~=screen do anc=(anc or "")..tostring(q.Name).." > " q=q.Parent end out[#out+1]={text=tostring(d.Text),pos=tostring(d.Position),size=tostring(d.Size),ancestor=anc,parent=d.Parent and d.Parent.Name or ""} end end end end
+return H:JSONEncode(out)

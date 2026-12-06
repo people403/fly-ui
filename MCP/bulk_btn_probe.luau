@@ -1,0 +1,1 @@
+local g=getgenv() local s=g.LoopXCode_FinderSection local okN=0 local err=nil for i=1,20 do local o,v=pcall(function() return s:Button({Title="BULK BTN "..i,Callback=function() end}) end) if o then okN=okN+1 else err=tostring(v) break end end return {okN=okN,err=err}

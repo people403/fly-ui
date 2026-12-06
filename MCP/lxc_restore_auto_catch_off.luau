@@ -1,0 +1,1 @@
+local g=getgenv() local s=g.LoopXCode_StealCfg local before=s and s.Enabled s.Enabled=false pcall(function() g.LoopXCode_ApplyAutoSteal(false) end) return {before=before,after=s.Enabled}

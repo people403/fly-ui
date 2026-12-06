@@ -1,0 +1,1 @@
+local g=getgenv() return {helper=type(g.LoopXCode_BuildFinder),refresh=type(g.LoopXCode_RefreshFinder),hud=game.CoreGui:FindFirstChild('LXC_HudGui')~=nil or game.Players.LocalPlayer.PlayerGui:FindFirstChild('LXC_HudGui')~=nil,epoch=g.LoopXCode_RunEpoch}

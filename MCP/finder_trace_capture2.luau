@@ -1,0 +1,1 @@
+local g=getgenv() g.LoopXCode_RefreshFinder() return {built=g.LoopXCode_FinderBuilt,lastError=g.LoopXCode_FinderLastError}

@@ -1,0 +1,1 @@
+local src=getgenv().LoopXCode_WindUISrc if type(src)~="string" then return "no src" end local out={} local i=0 for line in src:gmatch("[^\n]+") do i=i+1 if line:find("function Set%(") or line:find("function New%(") or line:find("UpdateFont") or line:find("AddFontObject") then out[#out+1]=i..": "..line:sub(1,160) if #out>=40 then break end end end return table.concat(out,"\n")

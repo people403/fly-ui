@@ -1,0 +1,1 @@
+local me=game:GetService('Players').LocalPlayer; local H=getgenv().ElenaHub; local samples={}; for i=1,20 do task.wait(1); local c=me.Character; local h=c and c:FindFirstChildOfClass('Humanoid'); samples[i]={t=i,hp=h and h.Health or -1,max=h and h.MaxHealth or -1,active=me:GetAttribute('ZoneBossActive')}; job.progress(i) end; return {samples=samples,g=H.godStats()}

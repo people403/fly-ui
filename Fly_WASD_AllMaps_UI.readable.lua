@@ -11,6 +11,7 @@ local CONFIG = {
     invisKey = Enum.KeyCode.I,
     godKey = Enum.KeyCode.G,
     espKey = Enum.KeyCode.V,
+    noclipKey = Enum.KeyCode.N,
     defaultSpeed = 60,
     minSpeed = 10,
     maxSpeed = 250,
@@ -36,6 +37,7 @@ local state = {
     invisible = false,
     god = false,
     esp = false,
+    noclip = false,
     speed = CONFIG.defaultSpeed,
     flyConn = nil,
     invisConn = nil,
@@ -59,6 +61,7 @@ local state = {
     espObjects = {},
     espCount = 0,
     espClock = 0,
+    noclipConn = nil,
     events = {},
 }
 
@@ -1028,6 +1031,50 @@ local function toggleEsp()
     return setEsp(not state.esp)
 end
 
+local function stepNoclip()
+    if not state.noclip then return end
+    local char = getCharacter()
+    if not char then return end
+    for _, inst in ipairs(char:GetDescendants()) do
+        if inst:IsA("BasePart") and inst.CanCollide then
+            inst.CanCollide = false
+        end
+    end
+end
+
+local function stopNoclip()
+    if state.noclipConn then
+        state.noclipConn:Disconnect()
+        state.noclipConn = nil
+    end
+    local char = getCharacter()
+    if char then
+        for _, inst in ipairs(char:GetDescendants()) do
+            if inst:IsA("BasePart") then
+                inst.CanCollide = true
+            end
+        end
+    end
+end
+
+local function setNoclip(on)
+    on = not not on
+    if on == state.noclip then return true end
+    state.noclip = on
+    if on then
+        stepNoclip()
+        state.noclipConn = RunService.Heartbeat:Connect(stepNoclip)
+    else
+        stopNoclip()
+    end
+    updateUI()
+    return true
+end
+
+local function toggleNoclip()
+    return setNoclip(not state.noclip)
+end
+
 local function getGuiParent()
     local ok, hidden = pcall(function()
         if typeof(gethui) ~= "function" then return nil end
@@ -1095,8 +1142,8 @@ local title = new("TextLabel", {
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
     Font = Enum.Font.GothamBold,
-    TextSize = 14,
-    Text = "FLY  /  INVIS  /  GOD  /  ESP",
+    TextSize = 13,
+    Text = "FLY / INVIS / GOD / ESP / NOCLIP",
     TextColor3 = Color3.fromRGB(225, 230, 236),
     TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
@@ -1161,7 +1208,7 @@ new("UICorner", { CornerRadius = UDim.new(0, 7) }, godButton)
 
 local espButton = new("TextButton", {
     Name = "EspToggle",
-    Size = UDim2.new(1, -24, 0, 26),
+    Size = UDim2.fromOffset(115, 26),
     Position = UDim2.fromOffset(12, 68),
     BackgroundColor3 = Color3.fromRGB(38, 41, 48),
     BorderSizePixel = 0,
@@ -1169,11 +1216,27 @@ local espButton = new("TextButton", {
     Active = true,
     Font = Enum.Font.GothamBold,
     TextSize = 12,
-    Text = "ESP: OFF  (highlight + HP bar + distance)",
+    Text = "ESP: OFF",
     TextColor3 = Color3.fromRGB(232, 236, 241),
     ZIndex = 2,
 }, main)
 new("UICorner", { CornerRadius = UDim.new(0, 7) }, espButton)
+
+local noclipButton = new("TextButton", {
+    Name = "NoclipToggle",
+    Size = UDim2.fromOffset(115, 26),
+    Position = UDim2.fromOffset(133, 68),
+    BackgroundColor3 = Color3.fromRGB(38, 41, 48),
+    BorderSizePixel = 0,
+    AutoButtonColor = true,
+    Active = true,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    Text = "NOCLIP: OFF",
+    TextColor3 = Color3.fromRGB(232, 236, 241),
+    ZIndex = 2,
+}, main)
+new("UICorner", { CornerRadius = UDim.new(0, 7) }, noclipButton)
 
 local hint = new("TextLabel", {
     Name = "Hint",
@@ -1185,7 +1248,7 @@ local hint = new("TextLabel", {
     TextColor3 = Color3.fromRGB(140, 148, 158),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "F fly  I invis  G god  V esp\nWASD move  Space up  Ctrl down  (ESP=highlight+HP+dist)",
+    Text = "F fly  I invis  G god  V esp  N noclip\nWASD move  Space up  Ctrl down",
     ZIndex = 2,
 }, main)
 
@@ -1261,6 +1324,7 @@ local ui = {
     invisButton = invisButton,
     godButton = godButton,
     espButton = espButton,
+    noclipButton = noclipButton,
     track = track,
     fill = fill,
     knob = knob,
@@ -1292,11 +1356,18 @@ updateUI = function()
         ui.godButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
     end
     if state.esp then
-        ui.espButton.Text = string.format("ESP: ON  (%d visible)", state.espCount)
+        ui.espButton.Text = string.format("ESP: ON (%d)", state.espCount)
         ui.espButton.BackgroundColor3 = Color3.fromRGB(110, 45, 45)
     else
-        ui.espButton.Text = "ESP: OFF  (highlight + HP bar + distance)"
+        ui.espButton.Text = "ESP: OFF"
         ui.espButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
+    end
+    if state.noclip then
+        ui.noclipButton.Text = "NOCLIP: ON"
+        ui.noclipButton.BackgroundColor3 = Color3.fromRGB(110, 45, 45)
+    else
+        ui.noclipButton.Text = "NOCLIP: OFF"
+        ui.noclipButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
     end
     local active = (state.flying and 1 or 0) + (state.invisible and 1 or 0)
         + (state.god and 1 or 0) + (state.esp and 1 or 0)
@@ -1396,6 +1467,7 @@ button.Activated:Connect(function() safeCall("FLY", toggleFly) end)
 invisButton.Activated:Connect(function() safeCall("INVIS", toggleInvisible) end)
 godButton.Activated:Connect(function() safeCall("GOD", toggleGodMode) end)
 espButton.Activated:Connect(function() safeCall("ESP", toggleEsp) end)
+noclipButton.Activated:Connect(function() safeCall("NOCLIP", toggleNoclip) end)
 
 connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1409,6 +1481,7 @@ connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.KeyCode == CONFIG.invisKey then safeCall("INVIS", toggleInvisible) return end
     if input.KeyCode == CONFIG.godKey then safeCall("GOD", toggleGodMode) return end
     if input.KeyCode == CONFIG.espKey then safeCall("ESP", toggleEsp) return end
+    if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
     local action = KEYMAP[input.KeyCode]
     if action then
         keys[action] = true
@@ -1457,6 +1530,7 @@ connect(LocalPlayer.CharacterAdded, function(char)
     stopGodLoop()
     bindCharacter(char)
     if state.god then startGodLoop() end
+    if state.noclip then stepNoclip() end
     if state.invisible then
         task.defer(function()
             if state.invisible and LocalPlayer.Character == char then
@@ -1479,6 +1553,7 @@ destroy = function()
     state.invisible = false
     state.god = false
     state.esp = false
+    state.noclip = false
     if state.flyConn then
         state.flyConn:Disconnect()
         state.flyConn = nil
@@ -1487,6 +1562,7 @@ destroy = function()
     stopProximityLoop()
     stopGodLoop()
     stopEspLoop()
+    stopNoclip()
     clearEsp()
     for _, connection in ipairs(state.events) do
         pcall(function() connection:Disconnect() end)
@@ -1519,7 +1595,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.5.4",
+    version = "1.6.0",
     state = state,
     keys = keys,
     config = CONFIG,
@@ -1540,6 +1616,9 @@ M = {
     setEsp = setEsp,
     toggleEsp = toggleEsp,
     isEsp = function() return state.esp end,
+    setNoclip = setNoclip,
+    toggleNoclip = toggleNoclip,
+    isNoclip = function() return state.noclip end,
     getGui = function() return gui end,
     destroy = destroy,
 }

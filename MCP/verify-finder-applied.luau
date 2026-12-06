@@ -1,0 +1,1 @@
+task.wait(4) local g=getgenv() local o={epoch=g.LoopXCode_RunEpoch,refresh=type(g.LoopXCode_RefreshFinder),db=#(g.LoopXCode_FinderDbEntries or {}),live=#(g.LoopXCode_FinderLiveEntries or {}),finderState=g.LoopXCode_FinderState and g.LoopXCode_FinderState.Biome} local s=g.LoopXCode_FinderSection o.elements=s and s.Elements and #s.Elements or 0 return o

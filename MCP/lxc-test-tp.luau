@@ -1,0 +1,1 @@
+local lp=game.Players.LocalPlayer;local hrp=lp.Character and lp.Character:FindFirstChild('HumanoidRootPart');if hrp then hrp.CFrame=CFrame.new(4,10,450);getgenv().LXC_TEST_TP=os.clock() end

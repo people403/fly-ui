@@ -1,0 +1,1 @@
+local s=game:GetService("HttpService") local cfg={Enabled=false} return s:JSONEncode({ok=true})

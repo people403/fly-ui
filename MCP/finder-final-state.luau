@@ -1,0 +1,1 @@
+local g=getgenv() local d=shared and shared.LXC_FinderDebug return {epoch=g.LoopXCode_RunEpoch,refresh=type(g.LoopXCode_RefreshFinder),db=#(g.LoopXCode_FinderDbEntries or {}),live=#(g.LoopXCode_FinderLiveEntries or {}),debug=d and d}

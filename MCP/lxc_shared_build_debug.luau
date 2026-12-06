@@ -1,0 +1,1 @@
+task.wait(3) local d=shared and shared.LXC_FinderDebug local o={epoch=getgenv().LoopXCode_RunEpoch} if d then for k,v in pairs(d) do o[k]=tostring(v) end end return o

@@ -1,0 +1,4 @@
+local H=game:GetService("HttpService") local out={folders={},models={}}
+for _,n in ipairs({"PetsGame","WildPets","Guardians","Pets","Guards","NPCs","Enemies","Mobs"}) do local f=game.Workspace:FindFirstChild(n) if f then local c=0 for _,o in ipairs(f:GetDescendants()) do if o:IsA("Model") then c=c+1 end end out.folders[n]={children=#f:GetChildren(),models=c} end end
+local W=game.Workspace:FindFirstChild("WildPets") if W then for _,o in ipairs(W:GetChildren()) do if o:IsA("Model") then out.models[#out.models+1]={name=o.Name,pet=o:GetAttribute("PetName"),display=o:GetAttribute("Display")} end end end
+return H:JSONEncode(out)

@@ -1,0 +1,1 @@
+local g=getgenv() local t0=os.clock() local ok,err=pcall(function() g.LoopXCode_RefreshFinder() end) return {ok=ok,err=tostring(err),ms=math.floor((os.clock()-t0)*1000),epoch=g.LoopXCode_RunEpoch}

@@ -1,0 +1,1 @@
+local src=getgenv().LoopXCode_WindUISrc local lines={} for line in src:gmatch("[^\n]+") do lines[#lines+1]=line end local out={} for i,line in ipairs(lines) do if line:find("Colorize",1,true) and line:find("function",1,true) then for j=i,i+35 do out[#out+1]=j..": "..tostring(lines[j] or "") end break end end return table.concat(out,"\n")

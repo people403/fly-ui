@@ -1,0 +1,1 @@
+local g=getgenv() local c=g.LoopXCode_WindUILib.Creator local ok,v=pcall(function() return c.Icon("mouse-pointer-click") end) if not ok or type(v)~="table" then return {ok=ok,type=type(v),v=tostring(v)} end local out={} for k,x in pairs(v) do out[#out+1]=tostring(k).."="..type(x)..":"..tostring(x):sub(1,80) end return out

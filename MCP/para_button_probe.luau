@@ -1,0 +1,1 @@
+local g=getgenv() local s=g.LoopXCode_FinderSection if not s then return "no section" end local ok,v=pcall(function() return s:Paragraph({Title="TEST PARA BTN",Desc="x",Buttons={{Title="STEAL | TEST BTN",Callback=function() end}}}) end) return {ok=ok,v=ok and tostring(v):sub(1,120) or tostring(v):sub(1,300)}

@@ -1,0 +1,1 @@
+local g=getgenv() local out={} for _,e in ipairs(g.LoopXCode_FinderDbEntries or {}) do if e.isTurkey then out[#out+1]=e.name..' | '..e.biome end end return out

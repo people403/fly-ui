@@ -1,0 +1,1 @@
+local g=getgenv() local c=g.LoopXCode_FinderCards local out={} for i=1,12 do local s=c.cards[i] if s.card.Visible then out[i]={name=s.title.Text,live=s.data and s.data.live and 1 or 0} end end return out

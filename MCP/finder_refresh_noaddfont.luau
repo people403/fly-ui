@@ -1,0 +1,1 @@
+local g=getgenv() local lib=g.LoopXCode_WindUILib local c=lib and lib.Creator local old=c and c.AddFontObject if type(old)~="function" then return {ok=false,err="no AddFontObject"} end pcall(function() c.AddFontObject=function() end end) local ok,err=pcall(function() g.LoopXCode_RefreshFinder() end) pcall(function() c.AddFontObject=old end) return {ok=ok,err=tostring(err)}

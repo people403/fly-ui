@@ -1,0 +1,4 @@
+local H=game:GetService("HttpService") local out={gui={}}
+local pg=game.Players.LocalPlayer:FindFirstChild("PlayerGui")
+for _,sg in ipairs(pg:GetChildren()) do if sg:IsA("ScreenGui") then local name=sg.Name:lower() if name:find("train") or name:find("gameui") then local arr={} for _,o in ipairs(sg:GetDescendants()) do if o:IsA("TextLabel") or o:IsA("TextButton") then local t=tostring(o.Text or "") if t:lower():find("tap") or t:lower():find("auto") then arr[#arr+1]={name=o.Name,class=o.ClassName,text=t,visible=o.Visible,active=o.Active,interact=o.Interactable} end end end out.gui[sg.Name]=arr end end end
+return H:JSONEncode(out)

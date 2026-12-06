@@ -1,0 +1,1 @@
+local out={} for _,root in ipairs({game:GetService("CoreGui"),game:GetService("Players").LocalPlayer.PlayerGui}) do for _,o in ipairs(root:GetDescendants()) do if o:IsA("TextLabel") or o:IsA("TextButton") then local t=tostring(o.Text or "") if t:find("/s",1,true) and #out<5 then out[#out+1]=t:sub(1,120) end end end end return out

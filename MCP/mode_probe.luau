@@ -1,0 +1,1 @@
+local g=getgenv() return {mode=g.LoopXCode_FinderBuildMode,built=g.LoopXCode_FinderBuilt,lastError=g.LoopXCode_FinderLastError}

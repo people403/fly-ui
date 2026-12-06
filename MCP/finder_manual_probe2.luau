@@ -1,0 +1,1 @@
+local g=getgenv() local c=g.LoopXCode_WindUILib and g.LoopXCode_WindUILib.Creator local before=c and type(c.FontObjects)=="table" and #c.FontObjects or -1 local ok,err=pcall(function() g.LoopXCode_RefreshFinder() end) local after=c and type(c.FontObjects)=="table" and #c.FontObjects or -1 return {ok=ok,err=tostring(err),before=before,after=after}

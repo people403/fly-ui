@@ -1,0 +1,1 @@
+local g = getgenv() local fs = g.LoopXCode_FinderState return { epoch = g.LoopXCode_RunEpoch, refreshFinder = type(g.LoopXCode_RefreshFinder), finderState = fs and fs.Biome or nil, db = #(g.LoopXCode_FinderDbEntries or {}) }

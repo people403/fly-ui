@@ -1,0 +1,1 @@
+local g=getgenv() local lib=g.LoopXCode_WindUILib if type(lib)~="table" then return {ok=false,err="no lib"} end local c=lib.Creator if type(c)~="table" then return {ok=false,err="no creator",keys={}} end local keys={} local n=0 for k,v in pairs(c) do n=n+1 if n<=80 then keys[#keys+1]=tostring(k).."="..type(v) end end table.sort(keys) return {ok=true,count=n,keys=keys}
