@@ -436,100 +436,28 @@ local function setHealthSafe(hum, value)
 end
 
 local function installGodHooks()
+    -- Disabled by default: global __namecall hooking is not safe across executors.
+    -- On Real executor it caused C stack overflow (the "original" resolved to a
+    -- trampoline that re-entered the hook), poisoning every namecall including
+    -- HttpGet/UI methods. God mode relies on the safe layers below instead:
+    -- BreakJointsOnDeath/RequiresNeck/state disables + HealthChanged/StateChanged
+    -- + Heartbeat HP pin + GettingUp recovery. These do not touch metamethods.
     if state.godHooks then return true end
-    if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
-        return false
-    end
-    if typeof(getrawmetatable) ~= "function" then return false end
-
     local genvTable = nil
     if typeof(getgenv) == "function" then
         pcall(function() genvTable = getgenv() end)
     end
-
-    local shared = nil
-    if type(genvTable) == "table" then
-        shared = genvTable.__FlyUIGodHooks
+    if type(genvTable) == "table" and type(genvTable.__FlyUIGodHooks) == "table" then
+        -- A previous broken hook may still be installed in this session.
+        -- We cannot safely recover the original __namecall; neutralize our marker
+        -- so we don't reuse it, and tell the user to rejoin if the session is poisoned.
+        local shared = genvTable.__FlyUIGodHooks
+        shared.owner = nil
+        shared.hum = nil
+        genvTable.__FlyUIGodHooks = nil
+        return false, "session poisoned by old hook; rejoin server"
     end
-    if type(shared) == "table" then
-        -- A previous load of this script already hooked __namecall. Reuse that
-        -- hook and point it at the new state instead of stacking a second one,
-        -- which compounds the per-namecall cost for the whole game.
-        shared.owner = state
-        state.godShared = shared
-        state.godHooks = true
-        return true
-    end
-
-    local mt = getrawmetatable(game)
-    if type(mt) ~= "table" then return false end
-
-    -- Capture the raw function BEFORE hooking. On executors where
-    -- hookmetamethod returns the hook it just installed, storing that return
-    -- value as "the original" makes every namecall call itself: the client
-    -- deadlocks on the first property write. That was the freeze.
-    local original = rawget(mt, "__namecall")
-    if type(original) ~= "function" then return false end
-
-    shared = { owner = state, hum = nil }
-    if type(genvTable) == "table" then
-        genvTable.__FlyUIGodHooks = shared
-    end
-    state.godShared = shared
-
-    local wasReadonly = false
-    if typeof(isreadonly) == "function" then
-        pcall(function() wasReadonly = isreadonly(mt) end)
-    end
-    if typeof(setreadonly) == "function" then
-        pcall(function() setreadonly(mt, false) end)
-    end
-
-    local depth = 0
-    local function hook(self, ...)
-        local owner = shared.owner
-        if depth > 0 or not owner or not owner.god then
-            return original(self, ...)
-        end
-        depth = 1
-        if self == shared.hum then
-            local method = getnamecallmethod()
-            if method == "TakeDamage" or method == "BreakJoints" then
-                depth = 0
-                return nil
-            end
-            if method == "ChangeState" then
-                local nextState = ...
-                if nextState == Enum.HumanoidStateType.Dead
-                    or nextState == Enum.HumanoidStateType.Ragdoll
-                    or nextState == Enum.HumanoidStateType.FallingDown then
-                    depth = 0
-                    return nil
-                end
-            end
-        end
-        local a, b, c, d = original(self, ...)
-        depth = 0
-        return a, b, c, d
-    end
-
-    local wrapped = hook
-    if typeof(newcclosure) == "function" then
-        pcall(function() wrapped = newcclosure(hook) end)
-    end
-
-    local ok = pcall(hookmetamethod, game, "__namecall", wrapped)
-    if typeof(setreadonly) == "function" and wasReadonly then
-        pcall(function() setreadonly(mt, true) end)
-    end
-
-    if ok then
-        state.godHooks = true
-    else
-        if type(genvTable) == "table" then genvTable.__FlyUIGodHooks = nil end
-        state.godShared = nil
-    end
-    return ok
+    return false
 end
 
 local function godTarget()
@@ -570,7 +498,7 @@ end
 
 local function startGodLoop()
     stopGodLoop()
-    installGodHooks()
+    local hookOk, hookReason = installGodHooks()
     local hum = godTarget()
     if hum then
         hardenHumanoid(hum)
@@ -601,6 +529,7 @@ local function startGodLoop()
         end)
     end
     state.godConn = RunService.Heartbeat:Connect(pinGod)
+    return hookOk, hookReason
 end
 
 local function setInvisible(on)
@@ -652,8 +581,17 @@ local function setGodMode(on)
     on = not not on
     if on == state.god then return true end
     state.god = on
+    local hookOk, hookReason = true, nil
     if on then
-        startGodLoop()
+        hookOk, hookReason = startGodLoop()
+        -- Apply even before character exists (pre-spawn toggle); CharacterAdded
+        -- path will re-run startGodLoop when the humanoid appears.
+        task.spawn(function()
+            local hum = awaitCharacter(5)
+            if state.god and hum then
+                startGodLoop()
+            end
+        end)
     else
         stopGodLoop()
         local hum = godTarget()
@@ -665,6 +603,20 @@ local function setGodMode(on)
         end
     end
     updateUI()
+    if on and not hookOk then
+        local msg = (type(hookReason) == "string" and hookReason ~= "") and ("GOD: ON (safe mode) - " .. hookReason) or "GOD: ON (safe HP pin; no hook)"
+        if ui and ui.statusLabel then
+            ui.statusLabel.TextColor3 = Color3.fromRGB(255, 185, 90)
+            ui.statusLabel.Text = msg
+            task.delay(4, function()
+                if ui and ui.statusLabel and state.god then
+                    ui.statusLabel.TextColor3 = Color3.fromRGB(120, 126, 136)
+                    ui.statusLabel.Text = "ESP: players + HP + distance\nInvis hides you and mutes nearby detectors"
+                end
+            end)
+        end
+        warn("[FlyUI] " .. msg)
+    end
     return true
 end
 
@@ -969,7 +921,17 @@ local function getGuiParent()
     if ok and typeof(hidden) == "Instance" then
         return hidden
     end
-    return LocalPlayer:WaitForChild("PlayerGui")
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if pg then return pg end
+    pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then return pg end
+    -- Bounded wait: never hang the whole script if PlayerGui is delayed.
+    local waited = LocalPlayer:WaitForChild("PlayerGui", 5)
+    if typeof(waited) == "Instance" then return waited end
+    -- Last resort: CoreGui is readable in some executors; parenting may fail.
+    local cg = nil
+    pcall(function() cg = game:GetService("CoreGui") end)
+    return cg or LocalPlayer
 end
 
 local function new(className, props, parent)
@@ -1442,7 +1404,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.5.1",
+    version = "1.5.3",
     state = state,
     keys = keys,
     config = CONFIG,

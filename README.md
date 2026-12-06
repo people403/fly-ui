@@ -1,4 +1,4 @@
-# FlyUI v1.5.1
+# FlyUI v1.5.3
 
 Client-side Luau for executors: fly (WASD), invis, god mode, ESP. No game-specific remotes or paths - only `Players.LocalPlayer`, `Character`, `Camera`.
 
@@ -30,10 +30,11 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/people403/fly-ui/main
 | `Fly_WASD_AllMaps_UI.readable.lua` | readable source |
 | `Fly_WASD_AllMaps_UI.tests.lua` | self-test harness, Studio Play mode |
 
-## Notes (v1.5.1)
+## Notes (v1.5.3)
 
 - Fix fokus: hotkey tidak lagi digate oleh `gameProcessed` (yang bisa ditelan panel sendiri). Gate diganti `UserInputService:GetFocusedTextBox()`; drag/slider di-reset saat window lepas fokus.
-- Fix freeze (v1.5.0): hook `__namecall` dipasang aman (raw original diambil sebelum hook, depth guard, reuse via `getgenv().__FlyUIGodHooks`, tanpa hook `__newindex`), loop invis/proximity di-throttle.
+- Fix C stack overflow / "semua mode mati" (Real executor): hook `__namecall` global **dihapus**. Pada beberapa executor, "original" namecall yang disimpan ternyata trampoline yang masuk lagi ke hook ? rekursi C stack overflow dan meracuni semua namecall (HttpGet/UI/toggle ikut rusak). v1.5.3 pakai mode aman: `BreakJointsOnDeath`/`RequiresNeck`/state disable + `HealthChanged`/`StateChanged` + Heartbeat HP pin. Tidak ada metamethod hook.
+- Penting: kalau kamu sudah menjalankan v1.4.1/v1.5.0/v1.5.1 di sesi yang sama, sesi itu sudah teracuni hook lama. **Rejoin server / restart executor** lalu load v1.5.3 saja.
 
 ## Limits
 

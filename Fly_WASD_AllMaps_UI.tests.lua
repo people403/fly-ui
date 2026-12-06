@@ -58,7 +58,7 @@ end
 
 check("API + version", function()
     expect(M ~= nil, "getgenv().__FlyUI missing; run the main script first")
-    expect(M.version == "1.5.1", "expected 1.5.1, got %s", tostring(M.version))
+    expect(M.version == "1.5.3", "expected 1.5.3, got %s", tostring(M.version))
     for _, key in ipairs({ "toggleEsp", "setEsp", "isEsp", "toggleGodMode", "setGodMode", "toggleInvisible" }) do
         expect(typeof(M[key]) == "function", "missing API %s", key)
     end

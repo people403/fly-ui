@@ -1,0 +1,9 @@
+RAW LINKS (v1.5.1) - repo: https://github.com/people403/fly-ui
+Loader (pakai ini): https://raw.githubusercontent.com/people403/fly-ui/main/main.lua
+Build langsung    : https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua
+Readable          : https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.readable.lua
+Tests             : https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.tests.lua
+README            : https://raw.githubusercontent.com/people403/fly-ui/main/README.md
+
+Loadstring:
+loadstring(game:HttpGet("https://raw.githubusercontent.com/people403/fly-ui/main/main.lua"))()
