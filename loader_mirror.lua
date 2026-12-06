@@ -1,4 +1,4 @@
--- LoopXCode - FlyUI loader (v1.5.3)
+-- LoopXCode - FlyUI loader (v1.5.4)
 local SOURCES = {
     "https://api.pastes.dev/e05ruSQzcB",
     "https://paste.c-net.org/ThroughShowed",
@@ -40,4 +40,4 @@ if not ok then
     return
 end
 
-print("[FlyUI] v1.5.3 ready - F fly, I invis, G god, V esp")
+print("[FlyUI] v1.5.4 ready - F fly, I invis, G god, V esp")

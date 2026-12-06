@@ -436,27 +436,114 @@ local function setHealthSafe(hum, value)
 end
 
 local function installGodHooks()
-    -- Disabled by default: global __namecall hooking is not safe across executors.
-    -- On Real executor it caused C stack overflow (the "original" resolved to a
-    -- trampoline that re-entered the hook), poisoning every namecall including
-    -- HttpGet/UI methods. God mode relies on the safe layers below instead:
-    -- BreakJointsOnDeath/RequiresNeck/state disables + HealthChanged/StateChanged
-    -- + Heartbeat HP pin + GettingUp recovery. These do not touch metamethods.
     if state.godHooks then return true end
     local genvTable = nil
     if typeof(getgenv) == "function" then
         pcall(function() genvTable = getgenv() end)
     end
+
     if type(genvTable) == "table" and type(genvTable.__FlyUIGodHooks) == "table" then
-        -- A previous broken hook may still be installed in this session.
-        -- We cannot safely recover the original __namecall; neutralize our marker
-        -- so we don't reuse it, and tell the user to rejoin if the session is poisoned.
         local shared = genvTable.__FlyUIGodHooks
-        shared.owner = nil
-        shared.hum = nil
-        genvTable.__FlyUIGodHooks = nil
-        return false, "session poisoned by old hook; rejoin server"
+        -- If a previous session left a poisoned/broken hook marker, do not reuse.
+        if shared.broken then
+            shared.owner = nil
+            shared.hum = nil
+            genvTable.__FlyUIGodHooks = nil
+            return false, "session poisoned by old hook; rejoin server"
+        end
+        shared.owner = state
+        state.godShared = shared
+        state.godHooks = true
+        return true
     end
+
+    -- Real executor evidence: global __namecall hook caused C stack overflow and
+    -- poisoned every namecall (HttpGet/UI). Skip hook there; safe HP/state pin
+    -- layers still run.
+    local exName = ""
+    if typeof(identifyexecutor) == "function" then
+        pcall(function() exName = tostring(identifyexecutor() or "") end)
+    end
+    if string.lower(exName):find("real", 1, true) then
+        return false, "hook skipped on " .. exName .. " (safe HP pin active)"
+    end
+
+    if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
+        return false
+    end
+    if typeof(getrawmetatable) ~= "function" then return false end
+    if type(table.pack) ~= "function" or type(table.unpack) ~= "function" then return false end
+
+    local mt = getrawmetatable(game)
+    if type(mt) ~= "table" then return false end
+    local original = rawget(mt, "__namecall")
+    if type(original) ~= "function" then return false end
+
+    local shared = { owner = state, hum = nil, broken = false }
+    if type(genvTable) == "table" then
+        genvTable.__FlyUIGodHooks = shared
+    end
+    state.godShared = shared
+
+    local wasReadonly = false
+    if typeof(isreadonly) == "function" then
+        pcall(function() wasReadonly = isreadonly(mt) end)
+    end
+    if typeof(setreadonly) == "function" then
+        pcall(function() setreadonly(mt, false) end)
+    end
+
+    local depth = 0
+    local function hook(self, ...)
+        local owner = shared.owner
+        if depth > 0 or not owner or not owner.god then
+            return original(self, ...)
+        end
+        local hum = shared.hum
+        if not hum or self ~= hum then
+            return original(self, ...)
+        end
+        depth = depth + 1
+        local ok, method = pcall(getnamecallmethod)
+        if not ok then
+            depth = depth - 1
+            return original(self, ...)
+        end
+        if method == "TakeDamage" or method == "BreakJoints" or method == "Destroy" then
+            depth = depth - 1
+            return nil
+        end
+        if method == "ChangeState" then
+            local nextState = ...
+            if nextState == Enum.HumanoidStateType.Dead
+                or nextState == Enum.HumanoidStateType.Ragdoll
+                or nextState == Enum.HumanoidStateType.FallingDown then
+                depth = depth - 1
+                return nil
+            end
+        end
+        local pack = table.pack(original(self, ...))
+        depth = depth - 1
+        return table.unpack(pack, 1, pack.n)
+    end
+
+    local wrapped = hook
+    if typeof(newcclosure) == "function" then
+        pcall(function() wrapped = newcclosure(hook) end)
+    end
+
+    local okHook = pcall(hookmetamethod, game, "__namecall", wrapped)
+    if typeof(setreadonly) == "function" and wasReadonly then
+        pcall(function() setreadonly(mt, true) end)
+    end
+
+    if okHook then
+        state.godHooks = true
+        return true
+    end
+    shared.broken = true
+    if type(genvTable) == "table" then genvTable.__FlyUIGodHooks = nil end
+    state.godShared = nil
     return false
 end
 
@@ -748,7 +835,7 @@ local function createEsp(plr)
     highlight.Name = "ESP_" .. plr.Name
     highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     highlight.FillColor = color
-    highlight.FillTransparency = 0.65
+    highlight.FillTransparency = 0.62
     highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
     highlight.OutlineTransparency = 0
     highlight.Enabled = false
@@ -756,35 +843,73 @@ local function createEsp(plr)
 
     local billboard = Instance.new("BillboardGui")
     billboard.Name = "ESP_" .. plr.Name
-    billboard.Size = UDim2.fromOffset(190, 52)
-    billboard.StudsOffset = Vector3.new(0, 3.4, 0)
+    billboard.Size = UDim2.fromOffset(210, 60)
+    billboard.StudsOffset = Vector3.new(0, 3.6, 0)
     billboard.AlwaysOnTop = true
     billboard.MaxDistance = CONFIG.espMaxDistance
     billboard.LightInfluence = 0
     billboard.Enabled = false
     billboard.Parent = folder
 
+    local card = Instance.new("Frame")
+    card.Name = "Card"
+    card.Size = UDim2.fromScale(1, 1)
+    card.BackgroundColor3 = Color3.fromRGB(14, 16, 20)
+    card.BackgroundTransparency = 0.12
+    card.BorderSizePixel = 0
+    card.Parent = billboard
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color
+    stroke.Transparency = 0.28
+    stroke.Thickness = 1
+    stroke.Parent = card
+
+    local accent = Instance.new("Frame")
+    accent.Name = "Accent"
+    accent.BackgroundColor3 = color
+    accent.BorderSizePixel = 0
+    accent.Position = UDim2.fromOffset(0, 8)
+    accent.Size = UDim2.new(0, 3, 1, -16)
+    accent.Parent = card
+    Instance.new("UICorner", accent).CornerRadius = UDim.new(1, 0)
+
     local nameLabel = Instance.new("TextLabel")
     nameLabel.Name = "Name"
     nameLabel.BackgroundTransparency = 1
-    nameLabel.Size = UDim2.new(1, 0, 0, 16)
+    nameLabel.Position = UDim2.fromOffset(10, 6)
+    nameLabel.Size = UDim2.new(1, -18, 0, 16)
     nameLabel.Font = Enum.Font.GothamBold
-    nameLabel.TextSize = 13
-    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    nameLabel.TextStrokeTransparency = 0.25
+    nameLabel.TextSize = 12
+    nameLabel.TextColor3 = Color3.fromRGB(244, 247, 250)
+    nameLabel.TextStrokeTransparency = 0.8
+    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
     nameLabel.Text = plr.Name
-    nameLabel.Parent = billboard
+    nameLabel.Parent = card
+
+    local infoLabel = Instance.new("TextLabel")
+    infoLabel.Name = "Info"
+    infoLabel.BackgroundTransparency = 1
+    infoLabel.Position = UDim2.fromOffset(10, 23)
+    infoLabel.Size = UDim2.new(1, -18, 0, 13)
+    infoLabel.Font = Enum.Font.GothamMedium
+    infoLabel.TextSize = 10
+    infoLabel.TextColor3 = Color3.fromRGB(186, 194, 204)
+    infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+    infoLabel.Text = "HP --  |  -- studs"
+    infoLabel.Parent = card
 
     local barBg = Instance.new("Frame")
     barBg.Name = "BarBackground"
-    barBg.Size = UDim2.new(1, 0, 0, 6)
-    barBg.Position = UDim2.fromOffset(0, 20)
-    barBg.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
-    barBg.BackgroundTransparency = 0.2
+    barBg.Size = UDim2.new(1, -20, 0, 7)
+    barBg.Position = UDim2.fromOffset(10, 41)
+    barBg.BackgroundColor3 = Color3.fromRGB(38, 42, 50)
+    barBg.BackgroundTransparency = 0
     barBg.BorderSizePixel = 0
-    barBg.Parent = billboard
+    barBg.Parent = card
     local bgCorner = Instance.new("UICorner")
-    bgCorner.CornerRadius = UDim.new(0, 3)
+    bgCorner.CornerRadius = UDim.new(1, 0)
     bgCorner.Parent = barBg
 
     local barFill = Instance.new("Frame")
@@ -794,20 +919,8 @@ local function createEsp(plr)
     barFill.BorderSizePixel = 0
     barFill.Parent = barBg
     local fillCorner = Instance.new("UICorner")
-    fillCorner.CornerRadius = UDim.new(0, 3)
+    fillCorner.CornerRadius = UDim.new(1, 0)
     fillCorner.Parent = barFill
-
-    local infoLabel = Instance.new("TextLabel")
-    infoLabel.Name = "Info"
-    infoLabel.BackgroundTransparency = 1
-    infoLabel.Size = UDim2.new(1, 0, 0, 14)
-    infoLabel.Position = UDim2.fromOffset(0, 28)
-    infoLabel.Font = Enum.Font.Gotham
-    infoLabel.TextSize = 11
-    infoLabel.TextColor3 = Color3.fromRGB(215, 220, 228)
-    infoLabel.TextStrokeTransparency = 0.35
-    infoLabel.Text = ""
-    infoLabel.Parent = billboard
 
     local obj = {
         highlight = highlight,
@@ -815,6 +928,8 @@ local function createEsp(plr)
         nameLabel = nameLabel,
         barFill = barFill,
         infoLabel = infoLabel,
+        accent = accent,
+        stroke = stroke,
     }
     state.espObjects[plr] = obj
     return obj
@@ -1070,7 +1185,7 @@ local hint = new("TextLabel", {
     TextColor3 = Color3.fromRGB(140, 148, 158),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "F fly  I invis  G god  V esp\nWASD move  Space up  Ctrl down",
+    Text = "F fly  I invis  G god  V esp\nWASD move  Space up  Ctrl down  (ESP=highlight+HP+dist)",
     ZIndex = 2,
 }, main)
 
@@ -1404,7 +1519,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.5.3",
+    version = "1.5.4",
     state = state,
     keys = keys,
     config = CONFIG,
