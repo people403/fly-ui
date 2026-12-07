@@ -48,6 +48,10 @@ local state = {
     noclip = false,
     speedMode = false,
     antiAfk = false,
+    antiAfkConn = nil,
+    keepAliveConn = nil,
+    lastInput = 0,
+    lastKeepAlive = 0,
     collapsed = false,
     speed = CONFIG.defaultSpeed,
     walkSpeedValue = CONFIG.defaultWalkSpeed,
@@ -1154,10 +1158,20 @@ local function toggleSpeedMode()
     return setSpeedMode(not state.speedMode)
 end
 
+-- Real input (key, click, touch, mouse move) resets the idle clock; the keepalive only fires when truly idle.
+connect(UserInputService.InputBegan, function() state.lastInput = os.clock() end)
+connect(UserInputService.InputChanged, function()
+    state.lastInput = os.clock()
+end)
+
 local function stopAntiAfk()
     if state.antiAfkConn then
         state.antiAfkConn:Disconnect()
         state.antiAfkConn = nil
+    end
+    if state.keepAliveConn then
+        state.keepAliveConn:Disconnect()
+        state.keepAliveConn = nil
     end
 end
 
@@ -1168,8 +1182,22 @@ local function startAntiAfk()
         vu = game:GetService("VirtualUser")
     end)
     if not vu then return end
+    state.lastInput = os.clock()
     state.antiAfkConn = LocalPlayer.Idled:Connect(function()
         if not state.antiAfk then return end
+        pcall(function()
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.zero)
+        end)
+    end)
+    -- Keepalive only while the human is actually away (no input for CONFIG.afkIdleSeconds),
+    -- so it never fights real input and never touches telemetry/network state.
+    state.keepAliveConn = RunService.Heartbeat:Connect(function()
+        if not state.antiAfk then return end
+        local now = os.clock()
+        if now - state.lastInput < CONFIG.afkIdleSeconds then return end
+        if now - (state.lastKeepAlive or 0) < CONFIG.afkInterval then return end
+        state.lastKeepAlive = now
         pcall(function()
             vu:CaptureController()
             vu:ClickButton2(Vector2.zero)
@@ -1926,6 +1954,8 @@ local function runSelfTests()
     local ok4, err4 = pcall(function() setAntiAfk(false) end)
     t("setAntiAfk(false) no error", ok4, true, ok4 and true or err4)
     t("antiAfk restored", state.antiAfk == aBefore, aBefore, state.antiAfk)
+    t("anti-AFK keepalive wired", state.antiAfkConn ~= nil or state.antiAfk == false, "no connection while off", tostring(state.antiAfkConn ~= nil))
+    t("afk config sane", (CONFIG.afkIdleSeconds or 0) >= 60 and (CONFIG.afkInterval or 0) >= 30, "idle>=60s interval>=30s", tostring(CONFIG.afkIdleSeconds) .. "/" .. tostring(CONFIG.afkInterval))
     t("saveSettings function", type(saveSettings) == "function", "function", type(saveSettings))
     t("loadSettings function", type(loadSettings) == "function", "function", type(loadSettings))
     t("CONFIG.saveKey/loadKey", CONFIG.saveKey == Enum.KeyCode.P and CONFIG.loadKey == Enum.KeyCode.L, "P/L", tostring(CONFIG.saveKey) .. "/" .. tostring(CONFIG.loadKey))
@@ -1957,7 +1987,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.8.2",
+    version = "1.8.3",
     state = state,
     keys = keys,
     config = CONFIG,
