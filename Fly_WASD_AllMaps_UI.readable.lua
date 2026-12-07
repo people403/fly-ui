@@ -38,7 +38,10 @@ local state = {
     god = false,
     esp = false,
     noclip = false,
+    speedMode = false,
     speed = CONFIG.defaultSpeed,
+    walkSpeedValue = CONFIG.defaultWalkSpeed,
+    originalWalkSpeed = nil,
     flyConn = nil,
     invisConn = nil,
     invisAdded = nil,
@@ -62,6 +65,7 @@ local state = {
     espCount = 0,
     espClock = 0,
     noclipConn = nil,
+    speedConn = nil,
     events = {},
 }
 
@@ -1075,6 +1079,68 @@ local function toggleNoclip()
     return setNoclip(not state.noclip)
 end
 
+local function applyWalkSpeed(hum)
+    if not hum or not hum.Parent then return end
+    local target = state.walkSpeedValue
+    -- ASSUMED: default humanoid WalkSpeed is 16 on most maps; we only cache once per enable.
+    if state.originalWalkSpeed == nil then
+        local cur = hum.WalkSpeed
+        if typeof(cur) == "number" and cur > 0 and math.abs(cur - target) > 0.01 then
+            state.originalWalkSpeed = cur
+        else
+            state.originalWalkSpeed = 16
+        end
+    end
+    if math.abs(hum.WalkSpeed - target) > 0.01 then
+        hum.WalkSpeed = target
+    end
+end
+
+local function stopSpeedLoop()
+    if state.speedConn then
+        state.speedConn:Disconnect()
+        state.speedConn = nil
+    end
+    local char = getCharacter()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and state.originalWalkSpeed ~= nil then
+        pcall(function() hum.WalkSpeed = state.originalWalkSpeed end)
+    end
+    state.originalWalkSpeed = nil
+end
+
+local function stepSpeed()
+    if not state.speedMode then return end
+    local char = getCharacter()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    applyWalkSpeed(hum)
+end
+
+local function startSpeedLoop()
+    if state.speedConn then return end
+    stepSpeed()
+    state.speedConn = RunService.Heartbeat:Connect(stepSpeed)
+end
+
+local function setSpeedMode(on)
+    on = not not on
+    if on == state.speedMode then return true end
+    state.speedMode = on
+    if on then
+        startSpeedLoop()
+    else
+        stopSpeedLoop()
+    end
+    syncSpeedSlider()
+    updateUI()
+    return true
+end
+
+local function toggleSpeedMode()
+    return setSpeedMode(not state.speedMode)
+end
+
 local function getGuiParent()
     local ok, hidden = pcall(function()
         if typeof(gethui) ~= "function" then return nil end
@@ -1123,7 +1189,7 @@ gui.Parent = getGuiParent()
 
 local main = new("Frame", {
     Name = "Main",
-    Size = UDim2.fromOffset(260, 214),
+    Size = UDim2.fromOffset(260, 282),
     Position = UDim2.fromOffset(24, 24),
     BackgroundColor3 = Color3.fromRGB(20, 22, 26),
     BorderSizePixel = 0,
@@ -1238,24 +1304,40 @@ local noclipButton = new("TextButton", {
 }, main)
 new("UICorner", { CornerRadius = UDim.new(0, 7) }, noclipButton)
 
+local speedModeButton = new("TextButton", {
+    Name = "SpeedModeToggle",
+    Size = UDim2.new(1, -24, 0, 26),
+    Position = UDim2.fromOffset(12, 100),
+    BackgroundColor3 = Color3.fromRGB(38, 41, 48),
+    BorderSizePixel = 0,
+    AutoButtonColor = true,
+    Active = true,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    Text = "SPEED: OFF",
+    TextColor3 = Color3.fromRGB(232, 236, 241),
+    ZIndex = 2,
+}, main)
+new("UICorner", { CornerRadius = UDim.new(0, 7) }, speedModeButton)
+
 local hint = new("TextLabel", {
     Name = "Hint",
     Size = UDim2.new(1, -24, 0, 26),
-    Position = UDim2.fromOffset(12, 100),
+    Position = UDim2.fromOffset(12, 132),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     TextColor3 = Color3.fromRGB(140, 148, 158),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "F fly  I invis  G god  V esp  N noclip\nWASD move  Space up  Ctrl down",
+    Text = "F fly  I invis  G god  V esp  N noclip  H speed\nWASD move  Space up  Ctrl down",
     ZIndex = 2,
 }, main)
 
 local speedLabel = new("TextLabel", {
     Name = "SpeedLabel",
     Size = UDim2.new(1, -24, 0, 16),
-    Position = UDim2.fromOffset(12, 132),
+    Position = UDim2.fromOffset(12, 164),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
     TextSize = 12,
@@ -1268,7 +1350,7 @@ local speedLabel = new("TextLabel", {
 local track = new("Frame", {
     Name = "Track",
     Size = UDim2.new(1, -24, 0, 6),
-    Position = UDim2.fromOffset(12, 155),
+    Position = UDim2.fromOffset(12, 187),
     BackgroundColor3 = Color3.fromRGB(44, 47, 54),
     BorderSizePixel = 0,
 }, main)
@@ -1305,8 +1387,8 @@ local hit = new("TextButton", {
 
 local statusLabel = new("TextLabel", {
     Name = "Status",
-    Size = UDim2.new(1, -24, 0, 30),
-    Position = UDim2.fromOffset(12, 170),
+    Size = UDim2.new(1, -24, 0, 58),
+    Position = UDim2.fromOffset(12, 202),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
     TextSize = 10,
@@ -1325,6 +1407,7 @@ local ui = {
     godButton = godButton,
     espButton = espButton,
     noclipButton = noclipButton,
+    speedModeButton = speedModeButton,
     track = track,
     fill = fill,
     knob = knob,
@@ -1369,20 +1452,54 @@ updateUI = function()
         ui.noclipButton.Text = "NOCLIP: OFF"
         ui.noclipButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
     end
+    if state.speedMode then
+        ui.speedModeButton.Text = string.format("SPEED: ON (%d)", state.walkSpeedValue)
+        ui.speedModeButton.BackgroundColor3 = Color3.fromRGB(110, 45, 45)
+    else
+        ui.speedModeButton.Text = "SPEED: OFF"
+        ui.speedModeButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
+    end
+    local parts = {}
+    table.insert(parts, state.flying and string.format("Fly on (%d)", state.speed) or "Fly off")
+    table.insert(parts, state.invisible and "Invis on" or "Invis off")
+    table.insert(parts, state.god and "God on" or "God off")
+    table.insert(parts, state.esp and string.format("ESP on (%d)", state.espCount) or "ESP off")
+    table.insert(parts, state.noclip and "Noclip on" or "Noclip off")
+    table.insert(parts, state.speedMode and string.format("Speed on (%d)", state.walkSpeedValue) or "Speed off")
+    ui.statusLabel.Text = table.concat(parts, " | ")
     local active = (state.flying and 1 or 0) + (state.invisible and 1 or 0)
-        + (state.god and 1 or 0) + (state.esp and 1 or 0)
+        + (state.god and 1 or 0) + (state.esp and 1 or 0) + (state.noclip and 1 or 0) + (state.speedMode and 1 or 0)
     ui.title.TextColor3 = active > 0 and CONFIG.accent or Color3.fromRGB(225, 230, 236)
 end
 
 local function setSpeed(value)
+    if state.speedMode then
+        local v = tonumber(value) or CONFIG.defaultWalkSpeed
+        v = math.clamp(math.round(v), CONFIG.minWalkSpeed, CONFIG.maxWalkSpeed)
+        state.walkSpeedValue = v
+        local alpha = (v - CONFIG.minWalkSpeed) / math.max(1, CONFIG.maxWalkSpeed - CONFIG.minWalkSpeed)
+        if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
+        if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
+        if ui.speedLabel then ui.speedLabel.Text = string.format("WalkSpeed: %d", v) end
+        if state.speedMode then stepSpeed() end
+        return v
+    end
     local v = tonumber(value) or CONFIG.defaultSpeed
     v = math.clamp(math.round(v), CONFIG.minSpeed, CONFIG.maxSpeed)
     state.speed = v
     local alpha = (v - CONFIG.minSpeed) / math.max(1, CONFIG.maxSpeed - CONFIG.minSpeed)
     if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
     if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
-    if ui.speedLabel then ui.speedLabel.Text = string.format("Speed: %d", v) end
+    if ui.speedLabel then ui.speedLabel.Text = string.format("FlySpeed: %d", v) end
     return v
+end
+
+local function syncSpeedSlider()
+    if state.speedMode then
+        setSpeed(state.walkSpeedValue)
+    else
+        setSpeed(state.speed)
+    end
 end
 
 local function safeCall(label, fn)
@@ -1468,6 +1585,7 @@ invisButton.Activated:Connect(function() safeCall("INVIS", toggleInvisible) end)
 godButton.Activated:Connect(function() safeCall("GOD", toggleGodMode) end)
 espButton.Activated:Connect(function() safeCall("ESP", toggleEsp) end)
 noclipButton.Activated:Connect(function() safeCall("NOCLIP", toggleNoclip) end)
+speedModeButton.Activated:Connect(function() safeCall("SPEED", toggleSpeedMode) end)
 
 connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1482,6 +1600,7 @@ connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.KeyCode == CONFIG.godKey then safeCall("GOD", toggleGodMode) return end
     if input.KeyCode == CONFIG.espKey then safeCall("ESP", toggleEsp) return end
     if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
+    if input.KeyCode == CONFIG.speedKey then safeCall("SPEED", toggleSpeedMode) return end
     local action = KEYMAP[input.KeyCode]
     if action then
         keys[action] = true
@@ -1528,9 +1647,15 @@ connect(LocalPlayer.CharacterAdded, function(char)
     table.clear(state.invisSnapshot)
     table.clear(state.invisApplied)
     stopGodLoop()
+    stopSpeedLoop()
     bindCharacter(char)
     if state.god then startGodLoop() end
     if state.noclip then stepNoclip() end
+    if state.speedMode then
+        task.defer(function()
+            if state.speedMode and char.Parent then startSpeedLoop() end
+        end)
+    end
     if state.invisible then
         task.defer(function()
             if state.invisible and LocalPlayer.Character == char then
@@ -1554,6 +1679,7 @@ destroy = function()
     state.god = false
     state.esp = false
     state.noclip = false
+    state.speedMode = false
     if state.flyConn then
         state.flyConn:Disconnect()
         state.flyConn = nil
@@ -1563,6 +1689,7 @@ destroy = function()
     stopGodLoop()
     stopEspLoop()
     stopNoclip()
+    stopSpeedLoop()
     clearEsp()
     for _, connection in ipairs(state.events) do
         pcall(function() connection:Disconnect() end)
@@ -1595,7 +1722,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.6.0",
+    version = "1.7.0",
     state = state,
     keys = keys,
     config = CONFIG,
@@ -1619,6 +1746,9 @@ M = {
     setNoclip = setNoclip,
     toggleNoclip = toggleNoclip,
     isNoclip = function() return state.noclip end,
+    setSpeedMode = setSpeedMode,
+    toggleSpeedMode = toggleSpeedMode,
+    isSpeedMode = function() return state.speedMode end,
     getGui = function() return gui end,
     destroy = destroy,
 }
