@@ -18,7 +18,7 @@ local CONFIG = {
     minWalkSpeed = 16,
     maxWalkSpeed = 5000,
     minSpeed = 10,
-    maxSpeed = 250,
+    maxSpeed = 5000,
     faceCamera = true,
     accent = Color3.fromRGB(90, 210, 140),
     invisColor = Color3.fromRGB(120, 170, 255),
@@ -1494,7 +1494,7 @@ local function setSpeed(value)
     end
     local v = tonumber(value) or CONFIG.defaultSpeed or 60
     local minv = CONFIG.minSpeed or 10
-    local maxv = CONFIG.maxSpeed or 250
+    local maxv = CONFIG.maxSpeed or 5000
     v = math.clamp(math.round(v), minv, maxv)
     state.speed = v
     local alpha = (v - minv) / math.max(1, maxv - minv)
@@ -1567,7 +1567,15 @@ local function applySlider(input)
     local width = track.AbsoluteSize.X
     if width <= 0 then return end
     local alpha = math.clamp((input.Position.X - absPos.X) / width, 0, 1)
-    setSpeed(CONFIG.minSpeed + alpha * (CONFIG.maxSpeed - CONFIG.minSpeed))
+    local minv, maxv
+    if state.speedMode then
+        minv = CONFIG.minWalkSpeed or 16
+        maxv = CONFIG.maxWalkSpeed or 5000
+    else
+        minv = CONFIG.minSpeed or 10
+        maxv = CONFIG.maxSpeed or 5000
+    end
+    setSpeed(minv + alpha * (maxv - minv))
 end
 
 hit.InputBegan:Connect(function(input)
@@ -1754,7 +1762,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.7.3",
+    version = "1.7.4",
     state = state,
     keys = keys,
     config = CONFIG,
