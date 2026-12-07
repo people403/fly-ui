@@ -1,7 +1,7 @@
--- LoopXCode - FlyUI loader (v1.8.0)
+-- LoopXCode - FlyUI loader (v1.8.1)
 local SOURCES = {
-    "https://api.pastes.dev/syXu2wDGNw",
-    "https://paste.c-net.org/BustedCrawley",
+    "https://api.pastes.dev/66o8TrJOva",
+    "https://paste.c-net.org/ThoughtBecomes",
 }
 
 -- 1000-byte floor rejects HTML error pages and truncated responses that would
@@ -40,4 +40,4 @@ if not ok then
     return
 end
 
-print("[FlyUI] v1.8.0 ready - F fly, I invis, G god, V esp")
+print("[FlyUI] v1.8.1 ready - F fly, I invis, G god, V esp")

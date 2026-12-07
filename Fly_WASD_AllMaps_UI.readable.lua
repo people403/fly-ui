@@ -14,6 +14,7 @@ local CONFIG = {
     noclipKey = Enum.KeyCode.N,
     speedKey = Enum.KeyCode.H,
     antiAfkKey = Enum.KeyCode.B,
+    minimizeKey = Enum.KeyCode.M,
     saveKey = Enum.KeyCode.P,
     loadKey = Enum.KeyCode.L,
     defaultSpeed = 60,
@@ -47,6 +48,7 @@ local state = {
     noclip = false,
     speedMode = false,
     antiAfk = false,
+    collapsed = false,
     speed = CONFIG.defaultSpeed,
     walkSpeedValue = CONFIG.defaultWalkSpeed,
     originalWalkSpeed = nil,
@@ -1268,17 +1270,18 @@ local title = new("TextLabel", {
     ZIndex = 2,
 }, main)
 
-local brandLabel = new("TextLabel", {
+local brandLabel = new("TextButton", {
     Name = "Brand",
-    Size = UDim2.fromOffset(34, 14),
-    Position = UDim2.new(1, -46, 0, 10),
+    Size = UDim2.fromOffset(38, 16),
+    Position = UDim2.new(1, -50, 0, 9),
     BackgroundTransparency = 1,
+    AutoButtonColor = false,
+    Text = "LXC",
     Font = Enum.Font.GothamMedium,
     TextSize = 10,
-    Text = "LXC",
     TextColor3 = Color3.fromRGB(108, 116, 128),
     TextXAlignment = Enum.TextXAlignment.Right,
-    ZIndex = 2,
+    ZIndex = 4,
 }, main)
 
 local handle = new("TextButton", {
@@ -1505,6 +1508,40 @@ local ui = {
     statusLabel = statusLabel,
 }
 
+local expandedSize = UDim2.fromOffset(250, 246)
+local expandOnly = { title, button, invisButton, godButton, espButton, noclipButton,
+    speedModeButton, antiAfkButton, hint, speedLabel, track, statusLabel }
+
+local function setCollapsed(on)
+    on = not not on
+    if on == state.collapsed then return true end
+    state.collapsed = on
+    for _, inst in ipairs(expandOnly) do
+        inst.Visible = not on
+    end
+    if on then
+        main.Size = UDim2.fromOffset(84, 30)
+        main.BackgroundTransparency = 0.4
+        brandLabel.Size = UDim2.fromScale(1, 1)
+        brandLabel.Position = UDim2.fromOffset(0, 0)
+        brandLabel.TextSize = 11
+        brandLabel.TextXAlignment = Enum.TextXAlignment.Center
+        brandLabel.TextColor3 = CONFIG.accent
+    else
+        main.Size = expandedSize
+        main.BackgroundTransparency = 0.22
+        brandLabel.Size = UDim2.fromOffset(38, 16)
+        brandLabel.Position = UDim2.new(1, -50, 0, 9)
+        brandLabel.TextSize = 10
+        brandLabel.TextXAlignment = Enum.TextXAlignment.Right
+        brandLabel.TextColor3 = Color3.fromRGB(108, 116, 128)
+        if updateUI then updateUI() end
+    end
+    return true
+end
+
+brandLabel.Activated:Connect(function() safeCall("MINIMIZE", function() setCollapsed(not state.collapsed) end) end)
+
 updateUI = function()
     if not gui then return end
     local idle = Color3.fromRGB(30, 33, 39)
@@ -1714,6 +1751,7 @@ connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
     if input.KeyCode == CONFIG.speedKey then safeCall("SPEED", toggleSpeedMode) return end
     if input.KeyCode == CONFIG.antiAfkKey then safeCall("ANTI-AFK", toggleAntiAfk) return end
+    if input.KeyCode == CONFIG.minimizeKey then safeCall("MINIMIZE", function() setCollapsed(not state.collapsed) end) return end
     if input.KeyCode == CONFIG.saveKey then
         safeCall("SAVE", function()
             local ok, err = saveSettings()
@@ -1946,6 +1984,12 @@ local function runSelfTests()
     t("saveSettings round-trip (executor fs)", (not writeOk) or roundTrip, "true or fs-unavailable", tostring(roundTrip))
     t("brand label LXC", ui and ui.main and ui.main:FindFirstChild("Brand") ~= nil and ui.main.Brand.Text == "LXC", "Brand.Text==LXC", ui and ui.main and ui.main:FindFirstChild("Brand") and ui.main.Brand.Text or "missing")
     t("panel centered", ui and ui.main and math.abs(ui.main.AnchorPoint.X - 0.5) < 1e-6 and math.abs(ui.main.Position.X.Scale - 0.5) < 1e-6, "anchor 0.5 / pos 0.5", ui and ui.main and tostring(ui.main.AnchorPoint))
+    local wasCollapsed = state.collapsed
+    local okC = pcall(function() setCollapsed(true) end)
+    local collapsedApplied = okC and state.collapsed == true and main.Size.X.Offset == 84 and button.Visible == false
+    pcall(function() setCollapsed(false) end)
+    t("collapse toggles pill", collapsedApplied and state.collapsed == false and button.Visible == true, "84x30 pill, body hidden", tostring(main.Size) .. " visible=" .. tostring(button.Visible))
+    state.collapsed = wasCollapsed
     local manifest = M and M.listButtons and M.listButtons() or {}
     t("button manifest count", #manifest == 7, 7, #manifest)
     for _, row in ipairs(manifest) do
@@ -1957,7 +2001,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.8.0",
+    version = "1.8.1",
     state = state,
     keys = keys,
     config = CONFIG,
@@ -1989,6 +2033,9 @@ M = {
     isAntiAfk = function() return state.antiAfk end,
     saveSettings = saveSettings,
     loadSettings = loadSettings,
+    setCollapsed = setCollapsed,
+    toggleCollapsed = function() return setCollapsed(not state.collapsed) end,
+    isCollapsed = function() return state.collapsed end,
     listButtons = function()
         local out = {}
         for _, def in ipairs({
