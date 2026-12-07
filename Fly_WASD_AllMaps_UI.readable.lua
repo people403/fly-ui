@@ -1242,29 +1242,29 @@ gui.Parent = getGuiParent()
 
 local main = new("Frame", {
     Name = "Main",
-    Size = UDim2.fromOffset(250, 246),
+    Size = UDim2.fromOffset(196, 252),
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.fromRGB(14, 16, 20),
-    BackgroundTransparency = 0.22,
+    BackgroundColor3 = Color3.fromRGB(10, 11, 14),
+    BackgroundTransparency = 0.18,
     BorderSizePixel = 0,
     Active = true,
 }, gui)
-new("UICorner", { CornerRadius = UDim.new(0, 12) }, main)
+new("UICorner", { CornerRadius = UDim.new(0, 10) }, main)
 new("UIStroke", {
     Color = Color3.fromRGB(255, 255, 255),
     Thickness = 1,
-    Transparency = 0.86,
+    Transparency = 0.9,
 }, main)
 
 local title = new("TextLabel", {
     Name = "Title",
-    Size = UDim2.new(1, -80, 0, 14),
-    Position = UDim2.fromOffset(14, 11),
+    Size = UDim2.fromOffset(40, 12),
+    Position = UDim2.fromOffset(12, 10),
     BackgroundTransparency = 1,
     Font = Enum.Font.GothamMedium,
-    TextSize = 12,
-    Text = "FLY",
+    TextSize = 11,
+    Text = "LXC",
     TextColor3 = Color3.fromRGB(236, 240, 246),
     TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
@@ -1272,21 +1272,21 @@ local title = new("TextLabel", {
 
 local brandLabel = new("TextButton", {
     Name = "Brand",
-    Size = UDim2.fromOffset(38, 16),
-    Position = UDim2.new(1, -50, 0, 9),
+    Size = UDim2.fromOffset(28, 12),
+    Position = UDim2.new(1, -40, 0, 10),
     BackgroundTransparency = 1,
     AutoButtonColor = false,
-    Text = "LXC",
+    Text = "—",
     Font = Enum.Font.GothamMedium,
-    TextSize = 10,
-    TextColor3 = Color3.fromRGB(108, 116, 128),
+    TextSize = 12,
+    TextColor3 = Color3.fromRGB(120, 128, 140),
     TextXAlignment = Enum.TextXAlignment.Right,
     ZIndex = 4,
 }, main)
 
 local handle = new("TextButton", {
     Name = "DragHandle",
-    Size = UDim2.new(1, 0, 0, 30),
+    Size = UDim2.new(1, 0, 0, 26),
     BackgroundTransparency = 1,
     Text = "",
     AutoButtonColor = false,
@@ -1295,154 +1295,155 @@ local handle = new("TextButton", {
 
 local button = new("TextButton", {
     Name = "Toggle",
-    Size = UDim2.fromOffset(72, 26),
-    Position = UDim2.fromOffset(12, 34),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 28),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "FLY: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "fly",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
 
 local invisButton = new("TextButton", {
     Name = "InvisToggle",
-    Size = UDim2.fromOffset(72, 26),
-    Position = UDim2.fromOffset(89, 34),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 50),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "INVIS: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "invis",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, invisButton)
 
 local godButton = new("TextButton", {
     Name = "GodToggle",
-    Size = UDim2.fromOffset(72, 26),
-    Position = UDim2.fromOffset(166, 34),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 72),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "GOD: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "god",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, godButton)
 
 local espButton = new("TextButton", {
     Name = "EspToggle",
-    Size = UDim2.fromOffset(107, 26),
-    Position = UDim2.fromOffset(12, 66),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 94),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "ESP: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "esp",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, espButton)
 
 local noclipButton = new("TextButton", {
     Name = "NoclipToggle",
-    Size = UDim2.fromOffset(107, 26),
-    Position = UDim2.fromOffset(125, 66),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 116),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "NOCLIP: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "noclip",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, noclipButton)
 
 local speedModeButton = new("TextButton", {
     Name = "SpeedModeToggle",
-    Size = UDim2.fromOffset(107, 26),
-    Position = UDim2.fromOffset(12, 98),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 138),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "SPEED: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "speed",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, speedModeButton)
 
 local antiAfkButton = new("TextButton", {
     Name = "AntiAfkToggle",
-    Size = UDim2.fromOffset(107, 26),
-    Position = UDim2.fromOffset(125, 98),
-    BackgroundColor3 = Color3.fromRGB(30, 33, 39),
-    BackgroundTransparency = 0.3,
+    Size = UDim2.new(1, -24, 0, 20),
+    Position = UDim2.fromOffset(12, 160),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
     BorderSizePixel = 0,
-    AutoButtonColor = true,
+    AutoButtonColor = false,
     Active = true,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Gotham,
     TextSize = 11,
-    Text = "ANTI-AFK: OFF",
-    TextColor3 = Color3.fromRGB(232, 236, 241),
+    Text = "afk",
+    TextColor3 = Color3.fromRGB(150, 158, 170),
+    TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2,
 }, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, antiAfkButton)
 
 local hint = new("TextLabel", {
     Name = "Hint",
-    Size = UDim2.new(1, -24, 0, 22),
-    Position = UDim2.fromOffset(12, 128),
+    Size = UDim2.new(1, -24, 0, 12),
+    Position = UDim2.fromOffset(12, 184),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
     TextSize = 10,
-    TextColor3 = Color3.fromRGB(108, 116, 128),
+    TextColor3 = Color3.fromRGB(104, 112, 124),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "F fly · I invis · G god · V esp\nN noclip · H speed · B afk · P save · L load",
+    Text = "",
+    Visible = false,
     ZIndex = 2,
 }, main)
 
 local speedLabel = new("TextLabel", {
     Name = "SpeedLabel",
-    Size = UDim2.new(1, -24, 0, 14),
-    Position = UDim2.fromOffset(12, 156),
+    Size = UDim2.new(1, -24, 0, 12),
+    Position = UDim2.fromOffset(12, 184),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
-    TextSize = 11,
-    TextColor3 = Color3.fromRGB(150, 158, 168),
+    TextSize = 10,
+    TextColor3 = Color3.fromRGB(120, 128, 140),
     TextXAlignment = Enum.TextXAlignment.Left,
-    Text = "Speed: 60",
+    Text = "60",
     ZIndex = 2,
 }, main)
 
 local track = new("Frame", {
     Name = "Track",
-    Size = UDim2.new(1, -24, 0, 5),
-    Position = UDim2.fromOffset(12, 178),
+    Size = UDim2.new(1, -24, 0, 3),
+    Position = UDim2.fromOffset(12, 203),
     BackgroundColor3 = Color3.fromRGB(255, 255, 255),
     BackgroundTransparency = 0.88,
     BorderSizePixel = 0,
@@ -1459,7 +1460,7 @@ new("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
 
 local knob = new("Frame", {
     Name = "Knob",
-    Size = UDim2.fromOffset(12, 12),
+    Size = UDim2.fromOffset(9, 9),
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.new(0, 0, 0.5, 0),
     BackgroundColor3 = Color3.fromRGB(235, 240, 245),
@@ -1480,35 +1481,19 @@ local hit = new("TextButton", {
 
 local statusLabel = new("TextLabel", {
     Name = "Status",
-    Size = UDim2.new(1, -24, 0, 40),
-    Position = UDim2.fromOffset(12, 192),
+    Size = UDim2.new(1, -24, 0, 30),
+    Position = UDim2.fromOffset(12, 214),
     BackgroundTransparency = 1,
     Font = Enum.Font.Gotham,
     TextSize = 10,
-    TextColor3 = Color3.fromRGB(120, 126, 136),
+    TextColor3 = Color3.fromRGB(110, 118, 130),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
     Text = "idle",
     ZIndex = 2,
 }, main)
-local ui = {
-    main = main,
-    title = title,
-    button = button,
-    invisButton = invisButton,
-    godButton = godButton,
-    espButton = espButton,
-    noclipButton = noclipButton,
-    speedModeButton = speedModeButton,
-    antiAfkButton = antiAfkButton,
-    track = track,
-    fill = fill,
-    knob = knob,
-    speedLabel = speedLabel,
-    statusLabel = statusLabel,
-}
 
-local expandedSize = UDim2.fromOffset(250, 246)
+local expandedSize = UDim2.fromOffset(196, 252)
 local expandOnly = { title, button, invisButton, godButton, espButton, noclipButton,
     speedModeButton, antiAfkButton, hint, speedLabel, track, statusLabel }
 
@@ -1520,91 +1505,62 @@ local function setCollapsed(on)
         inst.Visible = not on
     end
     if on then
-        main.Size = UDim2.fromOffset(84, 30)
-        main.BackgroundTransparency = 0.4
+        main.Size = UDim2.fromOffset(64, 26)
+        main.BackgroundTransparency = 0.35
+        title.Visible = false
         brandLabel.Size = UDim2.fromScale(1, 1)
         brandLabel.Position = UDim2.fromOffset(0, 0)
+        brandLabel.Text = "LXC"
         brandLabel.TextSize = 11
         brandLabel.TextXAlignment = Enum.TextXAlignment.Center
         brandLabel.TextColor3 = CONFIG.accent
     else
         main.Size = expandedSize
-        main.BackgroundTransparency = 0.22
-        brandLabel.Size = UDim2.fromOffset(38, 16)
-        brandLabel.Position = UDim2.new(1, -50, 0, 9)
-        brandLabel.TextSize = 10
+        main.BackgroundTransparency = 0.18
+        title.Visible = true
+        brandLabel.Size = UDim2.fromOffset(28, 12)
+        brandLabel.Position = UDim2.new(1, -40, 0, 10)
+        brandLabel.Text = "?"
+        brandLabel.TextSize = 12
         brandLabel.TextXAlignment = Enum.TextXAlignment.Right
-        brandLabel.TextColor3 = Color3.fromRGB(108, 116, 128)
+        brandLabel.TextColor3 = Color3.fromRGB(120, 128, 140)
         if updateUI then updateUI() end
     end
     return true
 end
 
-brandLabel.Activated:Connect(function() safeCall("MINIMIZE", function() setCollapsed(not state.collapsed) end) end)
+-- Click-to-collapse. safeCall is declared later in this file, so use pcall here (a global lookup would be nil at click time).
+brandLabel.Activated:Connect(function()
+    local ok, err = pcall(setCollapsed, not state.collapsed)
+    if not ok then warn("[FlyUI] MINIMIZE failed: " .. tostring(err)) end
+end)
 
 updateUI = function()
     if not gui then return end
-    local idle = Color3.fromRGB(30, 33, 39)
-    if state.flying then
-        ui.button.Text = "FLY: ON"
-        ui.button.BackgroundColor3 = Color3.fromRGB(30, 92, 58)
-    else
-        ui.button.Text = "FLY: OFF"
-        ui.button.BackgroundColor3 = idle
+    local offText = Color3.fromRGB(150, 158, 170)
+    local onText = Color3.fromRGB(238, 243, 248)
+    local function row(btn, label, isOn, extra)
+        btn.Text = extra and string.format("%s  %s", label, extra) or label
+        if isOn then
+            btn.TextColor3 = onText
+            btn.BackgroundColor3 = CONFIG.accent
+            btn.BackgroundTransparency = 0.86
+        else
+            btn.TextColor3 = offText
+            btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            btn.BackgroundTransparency = 1
+        end
     end
-    if state.invisible then
-        ui.invisButton.Text = "INVIS: ON"
-        ui.invisButton.BackgroundColor3 = Color3.fromRGB(40, 70, 120)
-    else
-        ui.invisButton.Text = "INVIS: OFF"
-        ui.invisButton.BackgroundColor3 = idle
-    end
-    if state.god then
-        ui.godButton.Text = "GOD: ON"
-        ui.godButton.BackgroundColor3 = Color3.fromRGB(120, 82, 24)
-    else
-        ui.godButton.Text = "GOD: OFF"
-        ui.godButton.BackgroundColor3 = idle
-    end
-    if state.esp then
-        ui.espButton.Text = string.format("ESP: ON (%d)", state.espCount)
-        ui.espButton.BackgroundColor3 = Color3.fromRGB(110, 45, 45)
-    else
-        ui.espButton.Text = "ESP: OFF"
-        ui.espButton.BackgroundColor3 = idle
-    end
-    if state.noclip then
-        ui.noclipButton.Text = "NOCLIP: ON"
-        ui.noclipButton.BackgroundColor3 = Color3.fromRGB(90, 60, 30)
-    else
-        ui.noclipButton.Text = "NOCLIP: OFF"
-        ui.noclipButton.BackgroundColor3 = idle
-    end
-    if state.speedMode then
-        ui.speedModeButton.Text = string.format("SPEED: %d", state.walkSpeedValue)
-        ui.speedModeButton.BackgroundColor3 = Color3.fromRGB(28, 78, 96)
-    else
-        ui.speedModeButton.Text = "SPEED: OFF"
-        ui.speedModeButton.BackgroundColor3 = idle
-    end
-    if state.antiAfk then
-        ui.antiAfkButton.Text = "ANTI-AFK: ON"
-        ui.antiAfkButton.BackgroundColor3 = Color3.fromRGB(45, 90, 60)
-    else
-        ui.antiAfkButton.Text = "ANTI-AFK: OFF"
-        ui.antiAfkButton.BackgroundColor3 = idle
-    end
-    -- Minimalist status: only what is actually on.
-    local parts = {}
-    if state.flying then table.insert(parts, string.format("fly %d", state.speed)) end
-    if state.invisible then table.insert(parts, "invis") end
-    if state.god then table.insert(parts, "god") end
-    if state.esp then table.insert(parts, string.format("esp %d", state.espCount)) end
-    if state.noclip then table.insert(parts, "noclip") end
-    if state.speedMode then table.insert(parts, string.format("speed %d", state.walkSpeedValue)) end
-    if state.antiAfk then table.insert(parts, "afk") end
-    ui.statusLabel.Text = #parts > 0 and table.concat(parts, "  ?  ") or "idle"
-    local active = #parts
+    row(ui.button, "fly", state.flying, state.flying and tostring(state.speed) or nil)
+    row(ui.invisButton, "invis", state.invisible)
+    row(ui.godButton, "god", state.god)
+    row(ui.espButton, "esp", state.esp, state.esp and tostring(state.espCount) or nil)
+    row(ui.noclipButton, "noclip", state.noclip)
+    row(ui.speedModeButton, "speed", state.speedMode, state.speedMode and tostring(state.walkSpeedValue) or nil)
+    row(ui.antiAfkButton, "afk", state.antiAfk)
+    local active = (state.flying and 1 or 0) + (state.invisible and 1 or 0) + (state.god and 1 or 0)
+        + (state.esp and 1 or 0) + (state.noclip and 1 or 0) + (state.speedMode and 1 or 0) + (state.antiAfk and 1 or 0)
+    ui.statusLabel.Text = active > 0 and string.format("%d active", active) or "idle"
     ui.title.TextColor3 = active > 0 and CONFIG.accent or Color3.fromRGB(236, 240, 246)
 end
 
@@ -1618,7 +1574,7 @@ local function setSpeed(value)
         local alpha = (v - minv) / math.max(1, maxv - minv)
         if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
         if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
-        if ui.speedLabel then ui.speedLabel.Text = string.format("WalkSpeed: %d", v) end
+        if ui.speedLabel then ui.speedLabel.Text = string.format("walk %d", v) end
         if state.speedMode then stepSpeed() end
         return v
     end
@@ -1630,7 +1586,7 @@ local function setSpeed(value)
     local alpha = (v - minv) / math.max(1, maxv - minv)
     if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
     if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
-    if ui.speedLabel then ui.speedLabel.Text = string.format("FlySpeed: %d", v) end
+    if ui.speedLabel then ui.speedLabel.Text = string.format("fly %d", v) end
     return v
 end
 
@@ -1982,13 +1938,13 @@ local function runSelfTests()
         state.walkSpeedValue = before
     end
     t("saveSettings round-trip (executor fs)", (not writeOk) or roundTrip, "true or fs-unavailable", tostring(roundTrip))
-    t("brand label LXC", ui and ui.main and ui.main:FindFirstChild("Brand") ~= nil and ui.main.Brand.Text == "LXC", "Brand.Text==LXC", ui and ui.main and ui.main:FindFirstChild("Brand") and ui.main.Brand.Text or "missing")
+    t("brand label present", ui and ui.main and ui.main:FindFirstChild("Brand") ~= nil and type(ui.main.Brand.Text) == "string", "Brand TextButton", ui and ui.main and ui.main:FindFirstChild("Brand") and ui.main.Brand.Text or "missing")
     t("panel centered", ui and ui.main and math.abs(ui.main.AnchorPoint.X - 0.5) < 1e-6 and math.abs(ui.main.Position.X.Scale - 0.5) < 1e-6, "anchor 0.5 / pos 0.5", ui and ui.main and tostring(ui.main.AnchorPoint))
     local wasCollapsed = state.collapsed
     local okC = pcall(function() setCollapsed(true) end)
-    local collapsedApplied = okC and state.collapsed == true and main.Size.X.Offset == 84 and button.Visible == false
+    local collapsedApplied = okC and state.collapsed == true and main.Size.X.Offset == 64 and button.Visible == false
     pcall(function() setCollapsed(false) end)
-    t("collapse toggles pill", collapsedApplied and state.collapsed == false and button.Visible == true, "84x30 pill, body hidden", tostring(main.Size) .. " visible=" .. tostring(button.Visible))
+    t("collapse toggles pill", collapsedApplied and state.collapsed == false and button.Visible == true, "64x26 pill, body hidden", tostring(main.Size) .. " visible=" .. tostring(button.Visible))
     state.collapsed = wasCollapsed
     local manifest = M and M.listButtons and M.listButtons() or {}
     t("button manifest count", #manifest == 7, 7, #manifest)
@@ -2001,7 +1957,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.8.1",
+    version = "1.8.2",
     state = state,
     keys = keys,
     config = CONFIG,
