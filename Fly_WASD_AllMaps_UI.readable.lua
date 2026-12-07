@@ -14,6 +14,8 @@ local CONFIG = {
     noclipKey = Enum.KeyCode.N,
     speedKey = Enum.KeyCode.H,
     antiAfkKey = Enum.KeyCode.B,
+    saveKey = Enum.KeyCode.P,
+    loadKey = Enum.KeyCode.L,
     defaultSpeed = 60,
     defaultWalkSpeed = 32,
     minWalkSpeed = 16,
@@ -1689,6 +1691,24 @@ connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
     if input.KeyCode == CONFIG.speedKey then safeCall("SPEED", toggleSpeedMode) return end
     if input.KeyCode == CONFIG.antiAfkKey then safeCall("ANTI-AFK", toggleAntiAfk) return end
+    if input.KeyCode == CONFIG.saveKey then
+        safeCall("SAVE", function()
+            local ok, err = saveSettings()
+            if ui and ui.statusLabel then
+                ui.statusLabel.Text = ok and ("Saved -> " .. settingsFile) or ("Save failed: " .. tostring(err))
+            end
+        end)
+        return
+    end
+    if input.KeyCode == CONFIG.loadKey then
+        safeCall("LOAD", function()
+            local ok = loadSettings()
+            if ui and ui.statusLabel then
+                ui.statusLabel.Text = ok and "Loaded settings" or "No saved settings"
+            end
+        end)
+        return
+    end
     local action = KEYMAP[input.KeyCode]
     if action then
         keys[action] = true
@@ -1810,6 +1830,60 @@ destroy = function()
     end
 end
 
+local settingsFile = "FlyUI_settings.json"
+
+local function readSettings()
+    if typeof(isfile) ~= "function" or typeof(readfile) ~= "function" then return nil end
+    if not isfile(settingsFile) then return nil end
+    local ok, raw = pcall(readfile, settingsFile)
+    if not ok or type(raw) ~= "string" or #raw == 0 then return nil end
+    local decoded
+    pcall(function() decoded = game:GetService("HttpService"):JSONDecode(raw) end)
+    return type(decoded) == "table" and decoded or nil
+end
+
+local function saveSettings()
+    if typeof(writefile) ~= "function" then return false, "writefile unavailable" end
+    local payload = {
+        speed = state.speed,
+        walkSpeedValue = state.walkSpeedValue,
+        invisible = state.invisible,
+        god = state.god,
+        esp = state.esp,
+        noclip = state.noclip,
+        speedMode = state.speedMode,
+        antiAfk = state.antiAfk,
+    }
+    local encoded
+    local ok = pcall(function() encoded = game:GetService("HttpService"):JSONEncode(payload) end)
+    if not ok then return false, "encode failed" end
+    local wrote, err = pcall(writefile, settingsFile, encoded)
+    if not wrote then return false, tostring(err) end
+    return true
+end
+
+local function loadSettings()
+    local saved = readSettings()
+    if not saved then return false end
+    if type(saved.walkSpeedValue) == "number" then
+        state.walkSpeedValue = math.clamp(math.round(saved.walkSpeedValue), CONFIG.minWalkSpeed, CONFIG.maxWalkSpeed)
+    end
+    if type(saved.speed) == "number" then
+        state.speed = math.clamp(math.round(saved.speed), CONFIG.minSpeed, CONFIG.maxSpeed)
+    end
+    pcall(function()
+        if saved.speedMode then setSpeedMode(true) end
+        if saved.antiAfk then setAntiAfk(true) end
+        if saved.noclip then setNoclip(true) end
+        if saved.esp then setEsp(true) end
+        if saved.invisible then setInvisible(true) end
+        if saved.god then setGodMode(true) end
+    end)
+    if syncSpeedSlider then syncSpeedSlider() end
+    if updateUI then updateUI() end
+    return true
+end
+
 local RUN_TESTS = false -- set true to print PASS/FAIL on load
 local function runSelfTests()
     local function t(name, cond, exp, got)
@@ -1835,13 +1909,25 @@ local function runSelfTests()
     local ok4, err4 = pcall(function() setAntiAfk(false) end)
     t("setAntiAfk(false) no error", ok4, true, ok4 and true or err4)
     t("antiAfk restored", state.antiAfk == aBefore, aBefore, state.antiAfk)
+    t("saveSettings function", type(saveSettings) == "function", "function", type(saveSettings))
+    t("loadSettings function", type(loadSettings) == "function", "function", type(loadSettings))
+    t("CONFIG.saveKey/loadKey", CONFIG.saveKey == Enum.KeyCode.P and CONFIG.loadKey == Enum.KeyCode.L, "P/L", tostring(CONFIG.saveKey) .. "/" .. tostring(CONFIG.loadKey))
+    local writeOk = typeof(writefile) == "function"
+    local roundTrip = false
+    if writeOk then
+        local before = state.walkSpeedValue
+        state.walkSpeedValue = 149
+        roundTrip = select(1, saveSettings()) == true
+        state.walkSpeedValue = before
+    end
+    t("saveSettings round-trip (executor fs)", (not writeOk) or roundTrip, "true or fs-unavailable", tostring(roundTrip))
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     t("LocalPlayer.Character.Humanoid resolved (live)", hum ~= nil, "Humanoid", hum and hum.ClassName or "nil")
 end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.7.5",
+    version = "1.7.6",
     state = state,
     keys = keys,
     config = CONFIG,
@@ -1868,8 +1954,19 @@ M = {
     setSpeedMode = setSpeedMode,
     toggleSpeedMode = toggleSpeedMode,
     isSpeedMode = function() return state.speedMode end,
+    setAntiAfk = setAntiAfk,
+    toggleAntiAfk = toggleAntiAfk,
+    isAntiAfk = function() return state.antiAfk end,
+    saveSettings = saveSettings,
+    loadSettings = loadSettings,
     getGui = function() return gui end,
     destroy = destroy,
 }
 
 genv.__FlyUI = M
+
+task.defer(function()
+    if loadSettings() and ui and ui.statusLabel then
+        ui.statusLabel.Text = "Loaded settings from " .. settingsFile
+    end
+end)
