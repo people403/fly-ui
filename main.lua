@@ -1,40 +1,40 @@
--- LoopXCode - FlyUI loader (v1.8.3)
-local PRIMARY  = "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua"
-local FALLBACK = "https://cdn.jsdelivr.net/gh/people403/fly-ui@main/Fly_WASD_AllMaps_UI.lua"
+-- LoopXCode FlyUI loader (v1.8.4)
+-- Mirror-first: pastes.dev updates instantly; GitHub raw CDN can serve a stale build for minutes.
+local TARGET_VERSION = "1.8.4"
 
--- 1000-byte floor rejects HTML error pages and truncated responses that would
--- otherwise blow up in loadstring with a useless syntax error.
+local SOURCES = {
+    "https://api.pastes.dev/TLbe7dQiHo",                                        -- refreshed by the build step
+    "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
+    "https://paste.c-net.org/RenderedHomeroom",
+}
+
 local function download(url)
     local ok, body = pcall(game.HttpGet, game, url)
     if ok and type(body) == "string" and #body > 1000 then
         return body
     end
-    if not ok then
-        return nil, tostring(body)
+    return nil
+end
+
+local body, used
+for _, url in ipairs(SOURCES) do
+    body = download(url)
+    if body and body:find('version = "' .. TARGET_VERSION .. '"', 1, true) then
+        used = url
+        break
     end
-    return nil, string.format("short response (%d bytes)", type(body) == "string" and #body or 0)
+    body = nil
 end
 
-local source, downloadErr = download(PRIMARY)
-if not source then
-    source, downloadErr = download(FALLBACK)
-end
-
-if not source then
-    warn("[FlyUI] download failed: " .. tostring(downloadErr))
+if not body then
+    warn("[FlyUI] no source served v" .. TARGET_VERSION .. " - refusing to load a stale build")
     return
 end
 
-local chunk, compileErr = loadstring(source)
+print("[FlyUI] loading v" .. TARGET_VERSION .. " from " .. used)
+local chunk, err = loadstring(body, "FlyUI")
 if not chunk then
-    warn("[FlyUI] compile failed: " .. tostring(compileErr))
+    warn("[FlyUI] compile failed: " .. tostring(err))
     return
 end
-
-local ok, runErr = pcall(chunk)
-if not ok then
-    warn("[FlyUI] runtime error: " .. tostring(runErr))
-    return
-end
-
-print("[FlyUI] v1.8.3 ready - F fly, I invis, G god, V esp")
+task.spawn(chunk)

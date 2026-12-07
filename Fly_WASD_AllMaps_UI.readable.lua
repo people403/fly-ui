@@ -1521,6 +1521,24 @@ local statusLabel = new("TextLabel", {
     ZIndex = 2,
 }, main)
 
+local ui = {
+    main = main,
+    title = title,
+    brand = brandLabel,
+    button = button,
+    invisButton = invisButton,
+    godButton = godButton,
+    espButton = espButton,
+    noclipButton = noclipButton,
+    speedModeButton = speedModeButton,
+    antiAfkButton = antiAfkButton,
+    track = track,
+    fill = fill,
+    knob = knob,
+    speedLabel = speedLabel,
+    statusLabel = statusLabel,
+}
+
 local expandedSize = UDim2.fromOffset(196, 252)
 local expandOnly = { title, button, invisButton, godButton, espButton, noclipButton,
     speedModeButton, antiAfkButton, hint, speedLabel, track, statusLabel }
@@ -1564,7 +1582,7 @@ brandLabel.Activated:Connect(function()
 end)
 
 updateUI = function()
-    if not gui then return end
+    if not gui or not ui then return end
     local offText = Color3.fromRGB(150, 158, 170)
     local onText = Color3.fromRGB(238, 243, 248)
     local function row(btn, label, isOn, extra)
@@ -1593,6 +1611,7 @@ updateUI = function()
 end
 
 local function setSpeed(value)
+    if not ui then return 0 end
     if state.speedMode then
         local v = tonumber(value) or CONFIG.defaultWalkSpeed or 32
         local minv = CONFIG.minWalkSpeed or 16
@@ -1976,6 +1995,9 @@ local function runSelfTests()
     pcall(function() setCollapsed(false) end)
     t("collapse toggles pill", collapsedApplied and state.collapsed == false and button.Visible == true, "64x26 pill, body hidden", tostring(main.Size) .. " visible=" .. tostring(button.Visible))
     state.collapsed = wasCollapsed
+    t("ui table populated", type(ui) == "table" and ui.main ~= nil and ui.fill ~= nil and ui.button ~= nil, "ui.main/ui.fill/ui.button non-nil", ui and ("main=" .. tostring(ui.main ~= nil) .. " fill=" .. tostring(ui.fill ~= nil)) or "ui=nil")
+    t("updateUI executes", (function() local ok, err = pcall(updateUI) return ok end)(), true, "no error")
+    t("setSpeed executes", (function() local ok = pcall(setSpeed, 42) return ok end)(), true, "no error")
     local manifest = M and M.listButtons and M.listButtons() or {}
     t("button manifest count", #manifest == 7, 7, #manifest)
     for _, row in ipairs(manifest) do
@@ -1987,7 +2009,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.8.3",
+    version = "1.8.4",
     state = state,
     keys = keys,
     config = CONFIG,
