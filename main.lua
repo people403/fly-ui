@@ -1,11 +1,11 @@
--- LoopXCode FlyUI loader (v1.8.4)
+-- LoopXCode FlyUI loader (v1.8.5)
 -- Mirror-first: pastes.dev updates instantly; GitHub raw CDN can serve a stale build for minutes.
-local TARGET_VERSION = "1.8.4"
+local TARGET_VERSION = "1.8.5"
 
 local SOURCES = {
-    "https://api.pastes.dev/TLbe7dQiHo",                                        -- refreshed by the build step
+    "https://api.pastes.dev/pyqpGDGDSG",
     "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
-    "https://paste.c-net.org/RenderedHomeroom",
+    "https://paste.c-net.org/ConceptReturns",
 }
 
 local function download(url)
