@@ -16,7 +16,7 @@ local CONFIG = {
     defaultSpeed = 60,
     defaultWalkSpeed = 32,
     minWalkSpeed = 16,
-    maxWalkSpeed = 200,
+    maxWalkSpeed = 5000,
     minSpeed = 10,
     maxSpeed = 250,
     faceCamera = true,
@@ -1482,7 +1482,7 @@ local function setSpeed(value)
     if state.speedMode then
         local v = tonumber(value) or CONFIG.defaultWalkSpeed or 32
         local minv = CONFIG.minWalkSpeed or 16
-        local maxv = CONFIG.maxWalkSpeed or 200
+        local maxv = CONFIG.maxWalkSpeed or 5000
         v = math.clamp(math.round(v), minv, maxv)
         state.walkSpeedValue = v
         local alpha = (v - minv) / math.max(1, maxv - minv)
@@ -1738,7 +1738,7 @@ local function runSelfTests()
     end
     t("CONFIG.speedKey", CONFIG.speedKey == Enum.KeyCode.H, Enum.KeyCode.H, CONFIG.speedKey)
     t("CONFIG.defaultWalkSpeed number", type(CONFIG.defaultWalkSpeed) == "number", "number", type(CONFIG.defaultWalkSpeed))
-    t("walkSpeed bounds", (CONFIG.minWalkSpeed or 0) <= (CONFIG.defaultWalkSpeed or -1) and (CONFIG.defaultWalkSpeed or 999) <= (CONFIG.maxWalkSpeed or 0), "16<=32<=200", tostring(CONFIG.minWalkSpeed).."<="..tostring(CONFIG.defaultWalkSpeed).."<="..tostring(CONFIG.maxWalkSpeed))
+    t("walkSpeed bounds", (CONFIG.minWalkSpeed or 0) <= (CONFIG.defaultWalkSpeed or -1) and (CONFIG.defaultWalkSpeed or 999) <= (CONFIG.maxWalkSpeed or 0), "16<=32<=5000", tostring(CONFIG.minWalkSpeed).."<="..tostring(CONFIG.defaultWalkSpeed).."<="..tostring(CONFIG.maxWalkSpeed))
     t("state.walkSpeedValue number", type(state.walkSpeedValue) == "number", "number", type(state.walkSpeedValue))
     t("toggleSpeedMode function", type(toggleSpeedMode) == "function", "function", type(toggleSpeedMode))
     t("syncSpeedSlider function", type(syncSpeedSlider) == "function", "function", type(syncSpeedSlider))
@@ -1754,7 +1754,7 @@ end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.7.2",
+    version = "1.7.3",
     state = state,
     keys = keys,
     config = CONFIG,

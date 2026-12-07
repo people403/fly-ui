@@ -1,4 +1,4 @@
--- LoopXCode - FlyUI loader (v1.7.2)
+-- LoopXCode - FlyUI loader (v1.7.3)
 local PRIMARY  = "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua"
 local FALLBACK = "https://cdn.jsdelivr.net/gh/people403/fly-ui@main/Fly_WASD_AllMaps_UI.lua"
 
@@ -37,4 +37,4 @@ if not ok then
     return
 end
 
-print("[FlyUI] v1.7.2 ready - F fly, I invis, G god, V esp")
+print("[FlyUI] v1.7.3 ready - F fly, I invis, G god, V esp")
