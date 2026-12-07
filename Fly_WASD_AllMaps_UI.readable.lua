@@ -13,6 +13,7 @@ local CONFIG = {
     espKey = Enum.KeyCode.V,
     noclipKey = Enum.KeyCode.N,
     speedKey = Enum.KeyCode.H,
+    antiAfkKey = Enum.KeyCode.B,
     defaultSpeed = 60,
     defaultWalkSpeed = 32,
     minWalkSpeed = 16,
@@ -43,6 +44,7 @@ local state = {
     esp = false,
     noclip = false,
     speedMode = false,
+    antiAfk = false,
     speed = CONFIG.defaultSpeed,
     walkSpeedValue = CONFIG.defaultWalkSpeed,
     originalWalkSpeed = nil,
@@ -70,6 +72,7 @@ local state = {
     espClock = 0,
     noclipConn = nil,
     speedConn = nil,
+    antiAfkConn = nil,
     events = {},
 }
 
@@ -1147,6 +1150,46 @@ local function toggleSpeedMode()
     return setSpeedMode(not state.speedMode)
 end
 
+local function stopAntiAfk()
+    if state.antiAfkConn then
+        state.antiAfkConn:Disconnect()
+        state.antiAfkConn = nil
+    end
+end
+
+local function startAntiAfk()
+    if state.antiAfkConn then return end
+    local vu = nil
+    pcall(function()
+        vu = game:GetService("VirtualUser")
+    end)
+    if not vu then return end
+    state.antiAfkConn = LocalPlayer.Idled:Connect(function()
+        if not state.antiAfk then return end
+        pcall(function()
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.zero)
+        end)
+    end)
+end
+
+local function setAntiAfk(on)
+    on = not not on
+    if on == state.antiAfk then return true end
+    state.antiAfk = on
+    if on then
+        startAntiAfk()
+    else
+        stopAntiAfk()
+    end
+    if updateUI then updateUI() end
+    return true
+end
+
+local function toggleAntiAfk()
+    return setAntiAfk(not state.antiAfk)
+end
+
 local function getGuiParent()
     local ok, hidden = pcall(function()
         if typeof(gethui) ~= "function" then return nil end
@@ -1312,7 +1355,7 @@ new("UICorner", { CornerRadius = UDim.new(0, 7) }, noclipButton)
 
 local speedModeButton = new("TextButton", {
     Name = "SpeedModeToggle",
-    Size = UDim2.new(1, -24, 0, 26),
+    Size = UDim2.fromOffset(115, 26),
     Position = UDim2.fromOffset(12, 100),
     BackgroundColor3 = Color3.fromRGB(38, 41, 48),
     BorderSizePixel = 0,
@@ -1326,6 +1369,22 @@ local speedModeButton = new("TextButton", {
 }, main)
 new("UICorner", { CornerRadius = UDim.new(0, 7) }, speedModeButton)
 
+local antiAfkButton = new("TextButton", {
+    Name = "AntiAfkToggle",
+    Size = UDim2.fromOffset(115, 26),
+    Position = UDim2.fromOffset(133, 100),
+    BackgroundColor3 = Color3.fromRGB(38, 41, 48),
+    BorderSizePixel = 0,
+    AutoButtonColor = true,
+    Active = true,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    Text = "ANTI-AFK: OFF",
+    TextColor3 = Color3.fromRGB(232, 236, 241),
+    ZIndex = 2,
+}, main)
+new("UICorner", { CornerRadius = UDim.new(0, 7) }, antiAfkButton)
+
 local hint = new("TextLabel", {
     Name = "Hint",
     Size = UDim2.new(1, -24, 0, 26),
@@ -1336,7 +1395,7 @@ local hint = new("TextLabel", {
     TextColor3 = Color3.fromRGB(140, 148, 158),
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "F fly  I invis  G god  V esp  N noclip  H speed\nWASD move  Space up  Ctrl down",
+    Text = "F fly I invis G god V esp N noclip H speed B afk\nWASD move  Space up  Ctrl down",
     ZIndex = 2,
 }, main)
 
@@ -1414,6 +1473,7 @@ local ui = {
     espButton = espButton,
     noclipButton = noclipButton,
     speedModeButton = speedModeButton,
+    antiAfkButton = antiAfkButton,
     track = track,
     fill = fill,
     knob = knob,
@@ -1465,6 +1525,13 @@ updateUI = function()
         ui.speedModeButton.Text = "SPEED: OFF"
         ui.speedModeButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
     end
+    if state.antiAfk then
+        ui.antiAfkButton.Text = "ANTI-AFK: ON"
+        ui.antiAfkButton.BackgroundColor3 = Color3.fromRGB(45, 90, 60)
+    else
+        ui.antiAfkButton.Text = "ANTI-AFK: OFF"
+        ui.antiAfkButton.BackgroundColor3 = Color3.fromRGB(38, 41, 48)
+    end
     local parts = {}
     table.insert(parts, state.flying and string.format("Fly on (%d)", state.speed) or "Fly off")
     table.insert(parts, state.invisible and "Invis on" or "Invis off")
@@ -1472,9 +1539,10 @@ updateUI = function()
     table.insert(parts, state.esp and string.format("ESP on (%d)", state.espCount) or "ESP off")
     table.insert(parts, state.noclip and "Noclip on" or "Noclip off")
     table.insert(parts, state.speedMode and string.format("Speed on (%d)", state.walkSpeedValue) or "Speed off")
+    table.insert(parts, state.antiAfk and "Anti-AFK on" or "Anti-AFK off")
     ui.statusLabel.Text = table.concat(parts, " | ")
     local active = (state.flying and 1 or 0) + (state.invisible and 1 or 0)
-        + (state.god and 1 or 0) + (state.esp and 1 or 0) + (state.noclip and 1 or 0) + (state.speedMode and 1 or 0)
+        + (state.god and 1 or 0) + (state.esp and 1 or 0) + (state.noclip and 1 or 0) + (state.speedMode and 1 or 0) + (state.antiAfk and 1 or 0)
     ui.title.TextColor3 = active > 0 and CONFIG.accent or Color3.fromRGB(225, 230, 236)
 end
 
@@ -1604,6 +1672,7 @@ godButton.Activated:Connect(function() safeCall("GOD", toggleGodMode) end)
 espButton.Activated:Connect(function() safeCall("ESP", toggleEsp) end)
 noclipButton.Activated:Connect(function() safeCall("NOCLIP", toggleNoclip) end)
 speedModeButton.Activated:Connect(function() safeCall("SPEED", toggleSpeedMode) end)
+antiAfkButton.Activated:Connect(function() safeCall("ANTI-AFK", toggleAntiAfk) end)
 
 connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1619,6 +1688,7 @@ connect(UserInputService.InputBegan, function(input, gameProcessed)
     if input.KeyCode == CONFIG.espKey then safeCall("ESP", toggleEsp) return end
     if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
     if input.KeyCode == CONFIG.speedKey then safeCall("SPEED", toggleSpeedMode) return end
+    if input.KeyCode == CONFIG.antiAfkKey then safeCall("ANTI-AFK", toggleAntiAfk) return end
     local action = KEYMAP[input.KeyCode]
     if action then
         keys[action] = true
@@ -1708,6 +1778,7 @@ destroy = function()
     stopEspLoop()
     stopNoclip()
     stopSpeedLoop()
+    stopAntiAfk()
     clearEsp()
     for _, connection in ipairs(state.events) do
         pcall(function() connection:Disconnect() end)
@@ -1745,10 +1816,12 @@ local function runSelfTests()
         print(string.format("[FlyUI TEST] %s | %s%s", cond and "PASS" or "FAIL", name, cond and "" or (" | expected="..tostring(exp).." got="..tostring(got))))
     end
     t("CONFIG.speedKey", CONFIG.speedKey == Enum.KeyCode.H, Enum.KeyCode.H, CONFIG.speedKey)
+    t("CONFIG.antiAfkKey", CONFIG.antiAfkKey == Enum.KeyCode.B, Enum.KeyCode.B, CONFIG.antiAfkKey)
     t("CONFIG.defaultWalkSpeed number", type(CONFIG.defaultWalkSpeed) == "number", "number", type(CONFIG.defaultWalkSpeed))
     t("walkSpeed bounds", (CONFIG.minWalkSpeed or 0) <= (CONFIG.defaultWalkSpeed or -1) and (CONFIG.defaultWalkSpeed or 999) <= (CONFIG.maxWalkSpeed or 0), "16<=32<=5000", tostring(CONFIG.minWalkSpeed).."<="..tostring(CONFIG.defaultWalkSpeed).."<="..tostring(CONFIG.maxWalkSpeed))
     t("state.walkSpeedValue number", type(state.walkSpeedValue) == "number", "number", type(state.walkSpeedValue))
     t("toggleSpeedMode function", type(toggleSpeedMode) == "function", "function", type(toggleSpeedMode))
+    t("toggleAntiAfk function", type(toggleAntiAfk) == "function", "function", type(toggleAntiAfk))
     t("syncSpeedSlider function", type(syncSpeedSlider) == "function", "function", type(syncSpeedSlider))
     local before = state.speedMode
     local ok1, err1 = pcall(function() setSpeedMode(true) end)
@@ -1756,13 +1829,19 @@ local function runSelfTests()
     local ok2, err2 = pcall(function() setSpeedMode(false) end)
     t("setSpeedMode(false) no error", ok2, true, ok2 and true or err2)
     t("speedMode restored", state.speedMode == before, before, state.speedMode)
+    local aBefore = state.antiAfk
+    local ok3, err3 = pcall(function() setAntiAfk(true) end)
+    t("setAntiAfk(true) no error", ok3, true, ok3 and true or err3)
+    local ok4, err4 = pcall(function() setAntiAfk(false) end)
+    t("setAntiAfk(false) no error", ok4, true, ok4 and true or err4)
+    t("antiAfk restored", state.antiAfk == aBefore, aBefore, state.antiAfk)
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     t("LocalPlayer.Character.Humanoid resolved (live)", hum ~= nil, "Humanoid", hum and hum.ClassName or "nil")
 end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.7.4",
+    version = "1.7.5",
     state = state,
     keys = keys,
     config = CONFIG,
