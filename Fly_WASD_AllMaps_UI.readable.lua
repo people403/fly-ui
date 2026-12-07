@@ -1921,13 +1921,18 @@ local function runSelfTests()
         state.walkSpeedValue = before
     end
     t("saveSettings round-trip (executor fs)", (not writeOk) or roundTrip, "true or fs-unavailable", tostring(roundTrip))
+    local manifest = M and M.listButtons and M.listButtons() or {}
+    t("button manifest count", #manifest == 7, 7, #manifest)
+    for _, row in ipairs(manifest) do
+        t("button " .. row.feature, row.button ~= nil and type(row.text) == "string", row.feature .. " TextButton", row.button and row.text or "nil")
+    end
     local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
     t("LocalPlayer.Character.Humanoid resolved (live)", hum ~= nil, "Humanoid", hum and hum.ClassName or "nil")
 end
 if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.7.6",
+    version = "1.7.7",
     state = state,
     keys = keys,
     config = CONFIG,
@@ -1959,6 +1964,21 @@ M = {
     isAntiAfk = function() return state.antiAfk end,
     saveSettings = saveSettings,
     loadSettings = loadSettings,
+    listButtons = function()
+        local out = {}
+        for _, def in ipairs({
+            { "FLY", "F", ui.button },
+            { "INVIS", "I", ui.invisButton },
+            { "GOD", "G", ui.godButton },
+            { "ESP", "V", ui.espButton },
+            { "NOCLIP", "N", ui.noclipButton },
+            { "SPEED", "H", ui.speedModeButton },
+            { "ANTI-AFK", "B", ui.antiAfkButton },
+        }) do
+            table.insert(out, { feature = def[1], key = def[2], button = def[3], text = def[3] and def[3].Text })
+        end
+        return out
+    end,
     getGui = function() return gui end,
     destroy = destroy,
 }
