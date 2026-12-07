@@ -1731,8 +1731,30 @@ destroy = function()
     end
 end
 
+local RUN_TESTS = false -- set true to print PASS/FAIL on load
+local function runSelfTests()
+    local function t(name, cond, exp, got)
+        print(string.format("[FlyUI TEST] %s | %s%s", cond and "PASS" or "FAIL", name, cond and "" or (" | expected="..tostring(exp).." got="..tostring(got))))
+    end
+    t("CONFIG.speedKey", CONFIG.speedKey == Enum.KeyCode.H, Enum.KeyCode.H, CONFIG.speedKey)
+    t("CONFIG.defaultWalkSpeed number", type(CONFIG.defaultWalkSpeed) == "number", "number", type(CONFIG.defaultWalkSpeed))
+    t("walkSpeed bounds", (CONFIG.minWalkSpeed or 0) <= (CONFIG.defaultWalkSpeed or -1) and (CONFIG.defaultWalkSpeed or 999) <= (CONFIG.maxWalkSpeed or 0), "16<=32<=200", tostring(CONFIG.minWalkSpeed).."<="..tostring(CONFIG.defaultWalkSpeed).."<="..tostring(CONFIG.maxWalkSpeed))
+    t("state.walkSpeedValue number", type(state.walkSpeedValue) == "number", "number", type(state.walkSpeedValue))
+    t("toggleSpeedMode function", type(toggleSpeedMode) == "function", "function", type(toggleSpeedMode))
+    t("syncSpeedSlider function", type(syncSpeedSlider) == "function", "function", type(syncSpeedSlider))
+    local before = state.speedMode
+    local ok1, err1 = pcall(function() setSpeedMode(true) end)
+    t("setSpeedMode(true) no error", ok1, true, ok1 and true or err1)
+    local ok2, err2 = pcall(function() setSpeedMode(false) end)
+    t("setSpeedMode(false) no error", ok2, true, ok2 and true or err2)
+    t("speedMode restored", state.speedMode == before, before, state.speedMode)
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+    t("LocalPlayer.Character.Humanoid resolved (live)", hum ~= nil, "Humanoid", hum and hum.ClassName or "nil")
+end
+if RUN_TESTS then task.defer(runSelfTests) end
+
 M = {
-    version = "1.7.1",
+    version = "1.7.2",
     state = state,
     keys = keys,
     config = CONFIG,
