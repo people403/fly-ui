@@ -12,7 +12,11 @@ local CONFIG = {
     godKey = Enum.KeyCode.G,
     espKey = Enum.KeyCode.V,
     noclipKey = Enum.KeyCode.N,
+    speedKey = Enum.KeyCode.H,
     defaultSpeed = 60,
+    defaultWalkSpeed = 32,
+    minWalkSpeed = 16,
+    maxWalkSpeed = 200,
     minSpeed = 10,
     maxSpeed = 250,
     faceCamera = true,
@@ -91,6 +95,7 @@ local KEYMAP = {
 local M
 local destroy
 local updateUI
+local syncSpeedSlider
 local gui
 
 local function connect(signal, fn)
@@ -1081,7 +1086,8 @@ end
 
 local function applyWalkSpeed(hum)
     if not hum or not hum.Parent then return end
-    local target = state.walkSpeedValue
+    local target = tonumber(state.walkSpeedValue) or CONFIG.defaultWalkSpeed or 32
+    state.walkSpeedValue = target
     -- ASSUMED: default humanoid WalkSpeed is 16 on most maps; we only cache once per enable.
     if state.originalWalkSpeed == nil then
         local cur = hum.WalkSpeed
@@ -1091,7 +1097,7 @@ local function applyWalkSpeed(hum)
             state.originalWalkSpeed = 16
         end
     end
-    if math.abs(hum.WalkSpeed - target) > 0.01 then
+    if math.abs((hum.WalkSpeed or 16) - target) > 0.01 then
         hum.WalkSpeed = target
     end
 end
@@ -1132,8 +1138,8 @@ local function setSpeedMode(on)
     else
         stopSpeedLoop()
     end
-    syncSpeedSlider()
-    updateUI()
+    if syncSpeedSlider then syncSpeedSlider() end
+    if updateUI then updateUI() end
     return true
 end
 
@@ -1474,27 +1480,31 @@ end
 
 local function setSpeed(value)
     if state.speedMode then
-        local v = tonumber(value) or CONFIG.defaultWalkSpeed
-        v = math.clamp(math.round(v), CONFIG.minWalkSpeed, CONFIG.maxWalkSpeed)
+        local v = tonumber(value) or CONFIG.defaultWalkSpeed or 32
+        local minv = CONFIG.minWalkSpeed or 16
+        local maxv = CONFIG.maxWalkSpeed or 200
+        v = math.clamp(math.round(v), minv, maxv)
         state.walkSpeedValue = v
-        local alpha = (v - CONFIG.minWalkSpeed) / math.max(1, CONFIG.maxWalkSpeed - CONFIG.minWalkSpeed)
+        local alpha = (v - minv) / math.max(1, maxv - minv)
         if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
         if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
         if ui.speedLabel then ui.speedLabel.Text = string.format("WalkSpeed: %d", v) end
         if state.speedMode then stepSpeed() end
         return v
     end
-    local v = tonumber(value) or CONFIG.defaultSpeed
-    v = math.clamp(math.round(v), CONFIG.minSpeed, CONFIG.maxSpeed)
+    local v = tonumber(value) or CONFIG.defaultSpeed or 60
+    local minv = CONFIG.minSpeed or 10
+    local maxv = CONFIG.maxSpeed or 250
+    v = math.clamp(math.round(v), minv, maxv)
     state.speed = v
-    local alpha = (v - CONFIG.minSpeed) / math.max(1, CONFIG.maxSpeed - CONFIG.minSpeed)
+    local alpha = (v - minv) / math.max(1, maxv - minv)
     if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
     if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
     if ui.speedLabel then ui.speedLabel.Text = string.format("FlySpeed: %d", v) end
     return v
 end
 
-local function syncSpeedSlider()
+syncSpeedSlider = function()
     if state.speedMode then
         setSpeed(state.walkSpeedValue)
     else
@@ -1722,7 +1732,7 @@ destroy = function()
 end
 
 M = {
-    version = "1.7.0",
+    version = "1.7.1",
     state = state,
     keys = keys,
     config = CONFIG,
