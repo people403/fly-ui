@@ -1,9 +1,9 @@
--- LoopXCode FlyUI loader (v1.8.7)
-local TARGET_VERSION = "1.8.7"
+-- LoopXCode FlyUI loader (v1.8.8)
+local TARGET_VERSION = "1.8.8"
 local SOURCES = {
-    "https://api.pastes.dev/zvE7dL8xp7",
+    "https://api.pastes.dev/OLaIY3ACem",
     "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
-    "https://paste.c-net.org/StumbleHysteria",
+    "https://paste.c-net.org/ToughestStacking",
 }
 
 local function httpGet(url)
