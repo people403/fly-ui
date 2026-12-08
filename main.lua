@@ -1,9 +1,9 @@
--- LoopXCode FlyUI loader (v1.8.8)
-local TARGET_VERSION = "1.8.8"
+-- FlyUI loader - GitHub raw first, jsDelivr mirror second, tag-pinned.
+local TARGET_VERSION = "1.9.0"
+local REF = "v" .. TARGET_VERSION
 local SOURCES = {
-    "https://api.pastes.dev/OLaIY3ACem",
-    "https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
-    "https://paste.c-net.org/ToughestStacking",
+    "https://raw.githubusercontent.com/people403/fly-ui/" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
+    "https://cdn.jsdelivr.net/gh/people403/fly-ui@" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
 }
 
 local function httpGet(url)
