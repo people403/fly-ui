@@ -2,11 +2,12 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local StarterPlayer = game:GetService("StarterPlayer")
 local LocalPlayer = Players.LocalPlayer
 assert(LocalPlayer, "FlyUI: client context required.")
 local CONFIG = {
     guiName = "FlyUI",
-    version = "1.9.1",
+    version = "1.9.2",
     toggleKey = Enum.KeyCode.F,
     invisKey = Enum.KeyCode.I,
     godKey = Enum.KeyCode.G,
@@ -147,6 +148,11 @@ end
 local function getHumanoid()
     local char = getCharacter()
     return char and char:FindFirstChildOfClass("Humanoid") or nil
+end
+local function baselineWalkSpeed(humanoid)
+    local declared = StarterPlayer and StarterPlayer.CharacterWalkSpeed or 0
+    if declared and declared > 0 then return declared end
+    return humanoid and humanoid.WalkSpeed or CONFIG.defaultWalkSpeed
 end
 local function getParts()
     local char = getCharacter()
@@ -678,7 +684,9 @@ local function applyWalkSpeed()
     if not humanoid or not humanoid.Parent then return end
     local target = tonumber(S.walkSpeedValue) or CONFIG.defaultWalkSpeed
     if S.originalWalkSpeed == nil then
-        S.originalWalkSpeed = humanoid.WalkSpeed
+        local baseline = baselineWalkSpeed(humanoid)
+        local current = humanoid.WalkSpeed or baseline
+        S.originalWalkSpeed = (current > baseline * 4 and current > 100) and baseline or current
     end
     if math.abs((humanoid.WalkSpeed or 16) - target) > 0.01 then
         humanoid.WalkSpeed = target
@@ -691,9 +699,34 @@ local function stopSpeedLoop()
     end
     local humanoid = getHumanoid()
     if humanoid and S.originalWalkSpeed ~= nil then
-        pcall(function() humanoid.WalkSpeed = S.originalWalkSpeed end)
+        local baseline = baselineWalkSpeed(humanoid)
+        local restore = S.originalWalkSpeed
+        if restore > baseline * 4 and restore > 100 then restore = baseline end
+        pcall(function() humanoid.WalkSpeed = restore end)
     end
     S.originalWalkSpeed = nil
+end
+local function sanitizeWalkSpeed()
+    if S.speedMode then return false end
+    local humanoid = getHumanoid()
+    if not humanoid or not humanoid.Parent then return false end
+    local baseline = baselineWalkSpeed(humanoid)
+    local current = humanoid.WalkSpeed or baseline
+    if current > baseline * 4 and current > 100 then
+        humanoid.WalkSpeed = baseline
+        S.originalWalkSpeed = nil
+        notify(string.format("Walk speed residue cleared: %.0f -> %.0f", current, baseline), "ok")
+        if UI then UI.status(string.format("walk speed reset to %.0f", baseline), "ok") end
+        return true
+    end
+    return false
+end
+local function resetWalkSpeed()
+    S.originalWalkSpeed = nil
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid.WalkSpeed = baselineWalkSpeed(humanoid)
+    end
 end
 local function startSpeedLoop()
     if S.speedConn then return end
@@ -1049,6 +1082,7 @@ local function allOff()
     setGodMode(false)
     setNoclip(false)
     setSpeedMode(false)
+    sanitizeWalkSpeed()
     setAntiAfk(false)
     setCollapsed(false)
     refreshUI()
@@ -1954,6 +1988,7 @@ connect(LocalPlayer.CharacterAdded, function(char)
     S.originalWalkSpeed = nil
     S.espTick = 0
     bindCharacter(char)
+    task.delay(1, sanitizeWalkSpeed)
     if S.god then startGodLoop() end
     if S.speedMode then
         task.defer(function()
@@ -2043,6 +2078,8 @@ M = {
     toggleSpeedMode = toggleSpeedMode,
     isSpeedMode = function() return S.speedMode end,
     setWalkSpeed = setWalkSpeed,
+    resetWalkSpeed = resetWalkSpeed,
+    sanitizeWalkSpeed = sanitizeWalkSpeed,
     setAntiAfk = setAntiAfk,
     toggleAntiAfk = toggleAntiAfk,
     isAntiAfk = function() return S.antiAfk end,
@@ -2257,6 +2294,18 @@ local function runSelfTests()
         expect(math.abs(humanoid.WalkSpeed - before) < 1,
             "WalkSpeed %.1f, wanted %.1f", humanoid.WalkSpeed, before)
     end)
+    check("walk speed residue cleared", function()
+        local humanoid = getHumanoid()
+        expect(humanoid ~= nil, "no humanoid")
+        if S.speedMode then setSpeedMode(false) end
+        local baseline = baselineWalkSpeed(humanoid)
+        local before = humanoid.WalkSpeed
+        humanoid.WalkSpeed = baseline * 20 + 100
+        expect(sanitizeWalkSpeed() == true, "sanitizer did not fire")
+        expect(math.abs(humanoid.WalkSpeed - baseline) < 1,
+            "residue left %.1f, wanted %.1f", humanoid.WalkSpeed, baseline)
+        humanoid.WalkSpeed = before
+    end)
     check("anti-afk on and off", function()
         setAntiAfk(true)
         expect(S.antiAfk == true and S.antiAfkConn ~= nil, "Idled not connected")
@@ -2304,4 +2353,5 @@ task.defer(function()
     if loadSettings() then
         notify("Loaded " .. CONFIG.settingsFile, "ok")
     end
+    task.delay(0.5, sanitizeWalkSpeed)
 end)

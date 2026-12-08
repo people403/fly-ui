@@ -1,4 +1,4 @@
--- FlyUI 1.9.1 - client-side fly / invis / god / ESP / noclip / walk speed / anti-AFK.
+-- FlyUI 1.9.2 - client-side fly / invis / god / ESP / noclip / walk speed / anti-AFK.
 -- Loader: main.lua. Single file; the panel is the UI module in section 5.
 -- Environment: executor, client context. Studio-only APIs are not used.
 
@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local StarterPlayer = game:GetService("StarterPlayer")
 
 local LocalPlayer = Players.LocalPlayer
 assert(LocalPlayer, "FlyUI: client context required.")
@@ -14,7 +15,7 @@ assert(LocalPlayer, "FlyUI: client context required.")
 
 local CONFIG = {
     guiName = "FlyUI",
-    version = "1.9.1",
+    version = "1.9.2",
 
     toggleKey = Enum.KeyCode.F,
     invisKey = Enum.KeyCode.I,
@@ -186,6 +187,16 @@ end
 local function getHumanoid()
     local char = getCharacter()
     return char and char:FindFirstChildOfClass("Humanoid") or nil
+end
+
+-- The game's own default, not whatever is on the Humanoid right now. A speed
+-- script that never restored WalkSpeed leaves the Humanoid 10-20x faster than
+-- the game's movement controller was built for; restoring the residue value
+-- (as the old code did) perpetuates the bounce across every reload.
+local function baselineWalkSpeed(humanoid)
+    local declared = StarterPlayer and StarterPlayer.CharacterWalkSpeed or 0
+    if declared and declared > 0 then return declared end
+    return humanoid and humanoid.WalkSpeed or CONFIG.defaultWalkSpeed
 end
 
 local function getParts()
@@ -769,7 +780,12 @@ local function applyWalkSpeed()
     if not humanoid or not humanoid.Parent then return end
     local target = tonumber(S.walkSpeedValue) or CONFIG.defaultWalkSpeed
     if S.originalWalkSpeed == nil then
-        S.originalWalkSpeed = humanoid.WalkSpeed
+        local baseline = baselineWalkSpeed(humanoid)
+        local current = humanoid.WalkSpeed or baseline
+        -- Adopt the current speed only when it is plausible. A value an order
+        -- of magnitude above the game's default is residue, so restore the
+        -- default instead of saving the residue as the new "original".
+        S.originalWalkSpeed = (current > baseline * 4 and current > 100) and baseline or current
     end
     if math.abs((humanoid.WalkSpeed or 16) - target) > 0.01 then
         humanoid.WalkSpeed = target
@@ -783,9 +799,39 @@ local function stopSpeedLoop()
     end
     local humanoid = getHumanoid()
     if humanoid and S.originalWalkSpeed ~= nil then
-        pcall(function() humanoid.WalkSpeed = S.originalWalkSpeed end)
+        local baseline = baselineWalkSpeed(humanoid)
+        local restore = S.originalWalkSpeed
+        if restore > baseline * 4 and restore > 100 then restore = baseline end
+        pcall(function() humanoid.WalkSpeed = restore end)
     end
     S.originalWalkSpeed = nil
+end
+
+-- One-shot cleanup for a Humanoid another script left at an unusable speed.
+-- Only fires on an absurd value (4x the game default and over 100), so a game
+-- that legitimately raises WalkSpeed to 30-60 is left alone.
+local function sanitizeWalkSpeed()
+    if S.speedMode then return false end
+    local humanoid = getHumanoid()
+    if not humanoid or not humanoid.Parent then return false end
+    local baseline = baselineWalkSpeed(humanoid)
+    local current = humanoid.WalkSpeed or baseline
+    if current > baseline * 4 and current > 100 then
+        humanoid.WalkSpeed = baseline
+        S.originalWalkSpeed = nil
+        notify(string.format("Walk speed residue cleared: %.0f -> %.0f", current, baseline), "ok")
+        if UI then UI.status(string.format("walk speed reset to %.0f", baseline), "ok") end
+        return true
+    end
+    return false
+end
+
+local function resetWalkSpeed()
+    S.originalWalkSpeed = nil
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid.WalkSpeed = baselineWalkSpeed(humanoid)
+    end
 end
 
 local function startSpeedLoop()
@@ -1183,6 +1229,7 @@ local function allOff()
     setGodMode(false)
     setNoclip(false)
     setSpeedMode(false)
+    sanitizeWalkSpeed()
     setAntiAfk(false)
     setCollapsed(false)
     refreshUI()
@@ -2198,6 +2245,9 @@ connect(LocalPlayer.CharacterAdded, function(char)
     S.originalWalkSpeed = nil
     S.espTick = 0
     bindCharacter(char)
+    -- The server has had a second to apply its own WalkSpeed by now; if it is
+    -- still an order of magnitude above the declared default, it is residue.
+    task.delay(1, sanitizeWalkSpeed)
     if S.god then startGodLoop() end
     if S.speedMode then
         task.defer(function()
@@ -2292,6 +2342,8 @@ M = {
     toggleSpeedMode = toggleSpeedMode,
     isSpeedMode = function() return S.speedMode end,
     setWalkSpeed = setWalkSpeed,
+    resetWalkSpeed = resetWalkSpeed,
+    sanitizeWalkSpeed = sanitizeWalkSpeed,
     setAntiAfk = setAntiAfk,
     toggleAntiAfk = toggleAntiAfk,
     isAntiAfk = function() return S.antiAfk end,
@@ -2525,6 +2577,19 @@ local function runSelfTests()
             "WalkSpeed %.1f, wanted %.1f", humanoid.WalkSpeed, before)
     end)
 
+    check("walk speed residue cleared", function()
+        local humanoid = getHumanoid()
+        expect(humanoid ~= nil, "no humanoid")
+        if S.speedMode then setSpeedMode(false) end
+        local baseline = baselineWalkSpeed(humanoid)
+        local before = humanoid.WalkSpeed
+        humanoid.WalkSpeed = baseline * 20 + 100
+        expect(sanitizeWalkSpeed() == true, "sanitizer did not fire")
+        expect(math.abs(humanoid.WalkSpeed - baseline) < 1,
+            "residue left %.1f, wanted %.1f", humanoid.WalkSpeed, baseline)
+        humanoid.WalkSpeed = before
+    end)
+
     check("anti-afk on and off", function()
         setAntiAfk(true)
         expect(S.antiAfk == true and S.antiAfkConn ~= nil, "Idled not connected")
@@ -2580,4 +2645,7 @@ task.defer(function()
     if loadSettings() then
         notify("Loaded " .. CONFIG.settingsFile, "ok")
     end
+    -- Saved settings may enable speed mode, in which case the guard steps
+    -- aside; otherwise this clears a residue WalkSpeed on the first load.
+    task.delay(0.5, sanitizeWalkSpeed)
 end)
