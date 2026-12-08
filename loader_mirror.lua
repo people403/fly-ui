@@ -1,5 +1,5 @@
 -- FlyUI mirror loader - jsDelivr first, same tag and version gate as main.lua.
-local TARGET_VERSION = "1.9.0"
+local TARGET_VERSION = "1.9.1"
 local REF = "v" .. TARGET_VERSION
 local SOURCES = {
     "https://cdn.jsdelivr.net/gh/people403/fly-ui@" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
