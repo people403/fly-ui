@@ -1,17 +1,17 @@
-RAW LINKS (v1.9.1) - repo: https://github.com/people403/fly-ui
+RAW LINKS (v1.9.2) - repo: https://github.com/people403/fly-ui
 Loader (pakai ini): https://raw.githubusercontent.com/people403/fly-ui/main/main.lua
-Build (tag)       : https://raw.githubusercontent.com/people403/fly-ui/v1.9.1/Fly_WASD_AllMaps_UI.lua
+Build (tag)       : https://raw.githubusercontent.com/people403/fly-ui/v1.9.2/Fly_WASD_AllMaps_UI.lua
 Build (main)      : https://raw.githubusercontent.com/people403/fly-ui/main/Fly_WASD_AllMaps_UI.lua
-Readable          : https://raw.githubusercontent.com/people403/fly-ui/v1.9.1/Fly_WASD_AllMaps_UI.readable.lua
-Tests             : https://raw.githubusercontent.com/people403/fly-ui/v1.9.1/Fly_WASD_AllMaps_UI.tests.lua
+Readable          : https://raw.githubusercontent.com/people403/fly-ui/v1.9.2/Fly_WASD_AllMaps_UI.readable.lua
+Tests             : https://raw.githubusercontent.com/people403/fly-ui/v1.9.2/Fly_WASD_AllMaps_UI.tests.lua
 README            : https://raw.githubusercontent.com/people403/fly-ui/main/README.md
 
 Loadstring:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/people403/fly-ui/main/main.lua"))()
 
 Mirror (kalau raw GitHub diblokir executor):
-https://cdn.jsdelivr.net/gh/people403/fly-ui@v1.9.1/Fly_WASD_AllMaps_UI.lua
-https://cdn.jsdelivr.net/gh/people403/fly-ui@v1.9.1/main.lua
+https://cdn.jsdelivr.net/gh/people403/fly-ui@v1.9.2/Fly_WASD_AllMaps_UI.lua
+https://cdn.jsdelivr.net/gh/people403/fly-ui@v1.9.2/main.lua
 
 Catatan: sesi yang dulu menjalankan v1.4.1/v1.5.x masih teracuni hook __namecall lama.
-Rejoin server / restart executor sebelum load v1.9.1.
+Rejoin server / restart executor sebelum load v1.9.2.

@@ -1,5 +1,5 @@
 -- FlyUI loader - GitHub raw first, jsDelivr mirror second, tag-pinned.
-local TARGET_VERSION = "1.9.1"
+local TARGET_VERSION = "1.9.2"
 local REF = "v" .. TARGET_VERSION
 local SOURCES = {
     "https://raw.githubusercontent.com/people403/fly-ui/" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,

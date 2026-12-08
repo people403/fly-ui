@@ -2,8 +2,8 @@
 local CFG = {
     GH_USER = "people403",
     GH_REPO = "fly-ui",
-    REF = "v1.9.1",
-    VERSION = "1.9.1",
+    REF = "v1.9.2",
+    VERSION = "1.9.2",
 }
 
 local RAW = ("https://raw.githubusercontent.com/%s/%s/%s"):format(CFG.GH_USER, CFG.GH_REPO, CFG.REF)
