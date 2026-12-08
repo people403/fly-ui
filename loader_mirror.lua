@@ -1,7 +1,7 @@
--- LoopXCode - FlyUI loader (v1.8.6)
+-- LoopXCode - FlyUI loader (v1.8.7)
 local SOURCES = {
-    "https://api.pastes.dev/GxNLSz2LdH",
-    "https://paste.c-net.org/NutmegLightly",
+    "https://api.pastes.dev/zvE7dL8xp7",
+    "https://paste.c-net.org/StumbleHysteria",
 }
 
 local function httpGet(url)
@@ -53,4 +53,4 @@ if not ok then
     return
 end
 
-print("[FlyUI] v1.8.6 ready - F fly, I invis, G god, V esp")
+print("[FlyUI] v1.8.7 ready - F fly, I invis, G god, V esp")
