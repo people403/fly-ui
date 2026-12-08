@@ -1,4 +1,4 @@
--- FlyUI 1.9.0 - client-side fly / invis / god / ESP / noclip / walk speed / anti-AFK.
+-- FlyUI 1.9.1 - client-side fly / invis / god / ESP / noclip / walk speed / anti-AFK.
 -- Loader: main.lua. Single file; the panel is the UI module in section 5.
 -- Environment: executor, client context. Studio-only APIs are not used.
 
@@ -14,7 +14,7 @@ assert(LocalPlayer, "FlyUI: client context required.")
 
 local CONFIG = {
     guiName = "FlyUI",
-    version = "1.9.0",
+    version = "1.9.1",
 
     toggleKey = Enum.KeyCode.F,
     invisKey = Enum.KeyCode.I,
@@ -1494,7 +1494,20 @@ UI = (function()
         ClipsDescendants = true,
         Active = true,
     }, gui)
-    corner(main, 14)
+    -- The panel is the only opaque surface. Every band inside it is transparent:
+    -- UICorner does not clip children, so a square fill flush with the edge
+    -- paints a dark rectangle over the radius.
+    local mainCorner = new("UICorner", { CornerRadius = UDim.new(0, 14) }, main)
+    new("UIGradient", {
+        Name = "Sheen",
+        Rotation = 90,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, THEME.panel),
+            ColorSequenceKeypoint.new(0.16, THEME.bg),
+            ColorSequenceKeypoint.new(0.84, THEME.bg),
+            ColorSequenceKeypoint.new(1, THEME.panel),
+        }),
+    }, main)
     local mainStroke = new("UIStroke", {
         Color = THEME.stroke,
         Thickness = 1,
@@ -1504,8 +1517,7 @@ UI = (function()
     local header = new("Frame", {
         Name = "Header",
         Size = UDim2.new(1, 0, 0, 46),
-        BackgroundColor3 = THEME.panel,
-        BackgroundTransparency = 0.15,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ZIndex = 2,
     }, main)
@@ -1568,7 +1580,7 @@ UI = (function()
         Text = "-",
         ZIndex = 5,
     }, header)
-    corner(minButton, 6)
+    corner(minButton, 8)
 
     local closeButton = new("TextButton", {
         Name = "Close",
@@ -1583,12 +1595,12 @@ UI = (function()
         Text = "x",
         ZIndex = 5,
     }, header)
-    corner(closeButton, 6)
+    corner(closeButton, 8)
 
     new("Frame", {
         Name = "Divider",
-        Size = UDim2.new(1, 0, 0, 1),
-        Position = UDim2.new(0, 0, 1, -1),
+        Size = UDim2.new(1, -2, 0, 1),
+        Position = UDim2.new(0, 1, 1, -1),
         BackgroundColor3 = THEME.stroke,
         BackgroundTransparency = 0.4,
         BorderSizePixel = 0,
@@ -1682,13 +1694,13 @@ UI = (function()
         Name = "Footer",
         Size = UDim2.new(1, 0, 0, 46),
         Position = UDim2.new(0, 0, 1, -46),
-        BackgroundColor3 = THEME.panel,
-        BackgroundTransparency = 0.5,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
     }, body)
     new("Frame", {
         Name = "Divider",
-        Size = UDim2.new(1, 0, 0, 1),
+        Size = UDim2.new(1, -2, 0, 1),
+        Position = UDim2.fromOffset(1, 0),
         BackgroundColor3 = THEME.stroke,
         BackgroundTransparency = 0.5,
         BorderSizePixel = 0,
@@ -1744,6 +1756,7 @@ UI = (function()
     end)
 
     api.main = main
+    api.corner = mainCorner
     api.body = body
     api.header = header
     api.title = title
@@ -2072,6 +2085,13 @@ setCollapsed = function(on)
     TweenService:Create(UI.main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
         Size = target,
     }):Play()
+    if UI.corner then
+        -- 46px tall when collapsed: a half-height radius makes it a pill
+        -- instead of a rounded rectangle with hard shoulders.
+        TweenService:Create(UI.corner, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            CornerRadius = UDim.new(0, on and 23 or 14),
+        }):Play()
+    end
     task.delay(0.2, function()
         if not UI then return end
         local vp = viewport()
@@ -2330,6 +2350,34 @@ local function runSelfTests()
         expect(S.collapsed == false, "not restored")
         expect(UI.body.Visible == true, "body still hidden")
         S.collapsed = before
+    end)
+
+    check("rounded shell", function()
+        local radius = UI.main:FindFirstChildOfClass("UICorner")
+        expect(radius ~= nil, "main has no UICorner")
+        expect(radius.CornerRadius.Offset >= 14, "main radius %d", radius.CornerRadius.Offset)
+        expect(UI.header.BackgroundTransparency >= 1, "header paints a square band")
+        expect(UI.footer.BackgroundTransparency >= 1, "footer paints a square band")
+
+        local bare = {}
+        for _, inst in ipairs(UI.main:GetDescendants()) do
+            local paints = inst:IsA("GuiObject") and inst.BackgroundTransparency < 1
+            local hairline = inst:IsA("GuiObject")
+                and (inst.AbsoluteSize.X < 3 or inst.AbsoluteSize.Y < 3)
+            if paints and not hairline and inst:FindFirstChildOfClass("UICorner") == nil then
+                bare[#bare + 1] = inst.Name
+            end
+        end
+        expect(#bare == 0, "square fills: %s", table.concat(bare, ", "))
+
+        local wasCollapsed = S.collapsed
+        setCollapsed(true)
+        task.wait(0.25)
+        expect(radius.CornerRadius.Offset == 23, "collapsed radius %d", radius.CornerRadius.Offset)
+        setCollapsed(false)
+        task.wait(0.25)
+        expect(radius.CornerRadius.Offset == 14, "expanded radius %d", radius.CornerRadius.Offset)
+        S.collapsed = wasCollapsed
     end)
 
     check("tab and search filter", function()

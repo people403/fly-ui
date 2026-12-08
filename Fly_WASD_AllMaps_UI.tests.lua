@@ -10,7 +10,7 @@ end
 local LocalPlayer = Players.LocalPlayer
 assert(LocalPlayer, "tests: client context required")
 
-local EXPECTED = "1.9.0"
+local EXPECTED = "1.9.1"
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 
 local M
