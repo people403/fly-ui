@@ -1,7 +1,9 @@
--- LoopXCode - FlyUI loader (v1.8.8)
+-- FlyUI mirror loader - jsDelivr first, same tag and version gate as main.lua.
+local TARGET_VERSION = "1.9.0"
+local REF = "v" .. TARGET_VERSION
 local SOURCES = {
-    "https://api.pastes.dev/OLaIY3ACem",
-    "https://paste.c-net.org/ToughestStacking",
+    "https://cdn.jsdelivr.net/gh/people403/fly-ui@" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
+    "https://raw.githubusercontent.com/people403/fly-ui/" .. REF .. "/Fly_WASD_AllMaps_UI.lua?v=" .. TARGET_VERSION,
 }
 
 local function httpGet(url)
@@ -30,27 +32,28 @@ local function download(url)
     return nil, err or "empty response"
 end
 
-local source, lastErr
+local body, used, lastErr
 for _, url in ipairs(SOURCES) do
-    source, lastErr = download(url)
-    if source then break end
+    body, lastErr = download(url)
+    if body and body:find('version = "' .. TARGET_VERSION .. '"', 1, true) then
+        used = url
+        break
+    end
+    if body then
+        lastErr = "version mismatch from " .. url
+        body = nil
+    end
 end
 
-if not source then
-    warn("[FlyUI] download failed: " .. tostring(lastErr))
+if not body then
+    warn("[FlyUI] no source served v" .. TARGET_VERSION .. ": " .. tostring(lastErr))
     return
 end
 
-local chunk, compileErr = loadstring(source)
+print("[FlyUI] loading v" .. TARGET_VERSION .. " from " .. used)
+local chunk, err = loadstring(body, "FlyUI")
 if not chunk then
-    warn("[FlyUI] compile failed: " .. tostring(compileErr))
+    warn("[FlyUI] compile failed: " .. tostring(err))
     return
 end
-
-local ok, runErr = pcall(chunk)
-if not ok then
-    warn("[FlyUI] runtime error: " .. tostring(runErr))
-    return
-end
-
-print("[FlyUI] v1.8.8 ready - F fly, I invis, G god, V esp")
+task.spawn(chunk)

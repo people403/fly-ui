@@ -1,6 +1,6 @@
-# FlyUI v1.8.8
+# FlyUI v1.9.0
 
-Client-side Luau for executors: fly (WASD), invis, god mode, ESP. No game-specific remotes or paths - only `Players.LocalPlayer`, `Character`, `Camera`.
+Client-side Luau for executors: fly (WASD), invis, god mode, ESP, noclip, walk speed, anti-AFK. No game-specific remotes or paths - only `Players.LocalPlayer`, `Character`, `Camera`, `RunService`.
 
 ## Load
 
@@ -8,7 +8,20 @@ Client-side Luau for executors: fly (WASD), invis, god mode, ESP. No game-specif
 loadstring(game:HttpGet("https://raw.githubusercontent.com/people403/fly-ui/main/main.lua"))()
 ```
 
-`main.lua` downloads the build, falls back to the jsDelivr mirror when GitHub raw is blocked, and surfaces download / compile / runtime failures through `warn`.
+`main.lua` downloads the build pinned to the current tag, falls back to the jsDelivr mirror when GitHub raw is blocked, and surfaces download / compile / version-mismatch failures through `warn`.
+
+Executor copy path for the loader file (`loader/Real.lua` in this repo):
+
+| Executor | Folder |
+| --- | --- |
+| Real | `%LOCALAPPDATA%\Real\scripts` |
+| Delta | `%LOCALAPPDATA%\Delta\scripts` |
+| Wave | `%LOCALAPPDATA%\Wave\scripts` |
+| Codex | `%LOCALAPPDATA%\Codex\scripts` |
+| Solara | `%LOCALAPPDATA%\Solara\scripts` |
+| Fluxus | `%LOCALAPPDATA%\Fluxus\scripts` |
+| Synapse X | `%LOCALAPPDATA%\Synapse X\scripts` |
+| AWP | `%LOCALAPPDATA%\AWP\scripts` |
 
 ## Controls
 
@@ -21,29 +34,42 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/people403/fly-ui/main
 | `N` | noclip on / off |
 | `H` | speed mode on / off (walk speed) |
 | `B` | anti-AFK on / off |
+| `M` | minimise / restore panel |
+| `P` / `L` | save / load settings |
 | `WASD` | move, while flying |
 | `Space` / `Ctrl` | up / down |
+
+Panel: header with version, close and minimise, search box that filters tabs and rows, tab rail, section headers, switch-dot rows, labelled sliders, status line, draggable body, mobile 44px floating toggle, `UIScale` clamped 0.75-1.15. Every row drives the real function, not a mirror flag.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `main.lua` | loader (use this URL) |
-| `Fly_WASD_AllMaps_UI.lua` | minified build, 1 line |
-| `Fly_WASD_AllMaps_UI.readable.lua` | readable source |
-| `Fly_WASD_AllMaps_UI.tests.lua` | self-test harness, Studio Play mode |
+| `loader/Real.lua` | loader pinned to the release tag, for Real's scripts folder |
+| `loader_mirror.lua` | same contract, jsDelivr first |
+| `Fly_WASD_AllMaps_UI.lua` | build, comments stripped |
+| `Fly_WASD_AllMaps_UI.readable.lua` | readable source, carries the test harness |
+| `Fly_WASD_AllMaps_UI.tests.lua` | external harness, Studio Play mode |
+| `VERSION` | release number, bumped with every tag |
 
-## Notes (v1.8.8)
+## Self-test
 
-- Fix fokus: hotkey tidak lagi digate oleh `gameProcessed` (yang bisa ditelan panel sendiri). Gate diganti `UserInputService:GetFocusedTextBox()`; drag/slider di-reset saat window lepas fokus.
-- Fix C stack overflow / "semua mode mati" (Real executor): hook `__namecall` global **dihapus**. Pada beberapa executor, "original" namecall yang disimpan ternyata trampoline yang masuk lagi ke hook ? rekursi C stack overflow dan meracuni semua namecall (HttpGet/UI/toggle ikut rusak). v1.8.8 pakai mode aman: `BreakJointsOnDeath`/`RequiresNeck`/state disable + `HealthChanged`/`StateChanged` + Heartbeat HP pin. Tidak ada metamethod hook.
-- Penting: kalau kamu sudah menjalankan v1.4.1/v1.5.0/v1.5.1 di sesi yang sama, sesi itu sudah teracuni hook lama. **Rejoin server / restart executor** lalu load v1.8.8 saja.
+`M.runTests()` inside the script (also `getgenv().__FlyUI.runTests()`), 13 checks: UI tree, collapse round trip, tab and search filter, sliders update state, fly drives the root, invis restores the rig, god pins health and restores flags, noclip restores collisions, ESP lifecycle, walk speed applies and restores, anti-afk on and off, settings round trip, keypress routes.
+
+Live run on v1.9.0, Real, place 111605641107400: `13 passed, 0 failed`.
+
+## Version history
+
+| Version | Change |
+| --- | --- |
+| 1.9.0 | Panel rebuilt from scratch: dark glass shell, tabs, search, section headers, switch rows, labelled sliders, toast API, mobile toggle, restart-safe teardown. Fixed the 1.8.8 setting locals declared after use, `afkIdleSeconds` typo, wrong collapse-size test, noclip collision clobbering, duplicate anti-AFK connection, mangled separators, god depth leak, unbounded character connections, hardcoded 220x292 layout. |
+| 1.8.8 | Compact card UI, fixed setSpeed and drag wiring. |
+| 1.8.7 | Reverted UI to the minimal LXC layout. |
+| 1.8.6 | Loader `HttpGet` signature fix. |
 
 ## Limits
 
-God mode and invis are client-side. A server that applies damage authoritatively and replicates it can still kill you; a game that reads its own hitbox data can still detect you. The generic layer (query/touch masking, display stripping, proximity suppression, `TakeDamage` / `BreakJoints` / `ChangeState(Dead)` blocking) covers what a client is able to cover.
+God mode and invis are client-side. A server that applies damage authoritatively and replicates it can still kill you; a game that reads its own hitbox data can still detect you. The generic layer (query/touch masking, display stripping, proximity suppression, health pin, state recovery) covers what a client is able to cover.
 
-
-## UI/UX v1.8.8
-
-ESP uses a team-colored Highlight and a compact card with player name, HP percentage, health bar, and distance. When invisibility is enabled, ESP suppresses characters within the configured detector radius. God mode avoids global metamethod hooks on Real and uses humanoid state protection, joint/neck protection, damage-event recovery, and a heartbeat safety pin.
+On Real the global `__namecall` hook is not installed - a saved "original" can be a trampoline back into the hook, which overflows the C stack and poisons every namecall. God mode runs on `BreakJointsOnDeath` / `RequiresNeck` / state disable plus `HealthChanged` / `StateChanged` recovery and a heartbeat HP pin. If an earlier version hooked this session, rejoin before loading 1.9.0.

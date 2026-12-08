@@ -1,0 +1,7 @@
+config.local.lua
+config.local.*
+*.log
+login.err
+enter.txt
+node_modules/
+.DS_Store

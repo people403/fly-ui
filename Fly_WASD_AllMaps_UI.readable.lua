@@ -1,12 +1,21 @@
+-- FlyUI 1.9.0 - client-side fly / invis / god / ESP / noclip / walk speed / anti-AFK.
+-- Loader: main.lua. Single file; the panel is the UI module in section 5.
+-- Environment: executor, client context. Studio-only APIs are not used.
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 assert(LocalPlayer, "FlyUI: client context required.")
 
+-- 1. CONFIG ---------------------------------------------------------------
+
 local CONFIG = {
     guiName = "FlyUI",
+    version = "1.9.0",
+
     toggleKey = Enum.KeyCode.F,
     invisKey = Enum.KeyCode.I,
     godKey = Enum.KeyCode.G,
@@ -17,30 +26,62 @@ local CONFIG = {
     minimizeKey = Enum.KeyCode.M,
     saveKey = Enum.KeyCode.P,
     loadKey = Enum.KeyCode.L,
-    defaultSpeed = 60,
-    defaultWalkSpeed = 32,
-    minWalkSpeed = 16,
-    maxWalkSpeed = 5000,
+
     minSpeed = 10,
     maxSpeed = 5000,
+    defaultSpeed = 60,
+    minWalkSpeed = 16,
+    maxWalkSpeed = 5000,
+    defaultWalkSpeed = 32,
+
     faceCamera = true,
-    accent = Color3.fromRGB(90, 210, 140),
-    invisColor = Color3.fromRGB(120, 170, 255),
-    godColor = Color3.fromRGB(255, 190, 90),
-    espColor = Color3.fromRGB(255, 110, 110),
-    proximityRadius = 18,
-    proximityTransparency = 0.75,
     espMaxDistance = 1200,
     espRefresh = 0.1,
+    invisRefresh = 0.1,
+    -- A player closer than this shows a red alert stroke on the ESP card while
+    -- you are invisible. It used to rewrite the other player's parts, which
+    -- leaked state into their rig; marking it is reversible and visible.
+    proximityRadius = 18,
+
+    settingsFile = "FlyUI_settings.json",
+    accent = Color3.fromRGB(124, 92, 255),
 }
 
-local genv = (typeof(getgenv) == "function" and getgenv()) or _G
-local previous = genv.__FlyUI
+local THEME = {
+    bg = Color3.fromRGB(14, 15, 19),
+    panel = Color3.fromRGB(22, 24, 31),
+    panelHover = Color3.fromRGB(28, 31, 41),
+    rowOn = Color3.fromRGB(27, 24, 44),
+    stroke = Color3.fromRGB(42, 45, 56),
+    text = Color3.fromRGB(237, 238, 242),
+    muted = Color3.fromRGB(138, 141, 152),
+    dim = Color3.fromRGB(96, 100, 112),
+    switchOff = Color3.fromRGB(46, 50, 61),
+    ok = Color3.fromRGB(61, 220, 132),
+    error = Color3.fromRGB(255, 92, 92),
+    warn = Color3.fromRGB(255, 185, 90),
+    accent = CONFIG.accent,
+}
+
+local FEATURE_COLOR = {
+    fly = Color3.fromRGB(124, 92, 255),
+    invis = Color3.fromRGB(120, 170, 255),
+    god = Color3.fromRGB(255, 190, 90),
+    esp = Color3.fromRGB(255, 110, 110),
+    noclip = Color3.fromRGB(90, 210, 200),
+    speed = Color3.fromRGB(90, 210, 140),
+    afk = Color3.fromRGB(160, 160, 200),
+}
+
+-- 2. STATE ----------------------------------------------------------------
+
+local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
+local previous = ENV.__FlyUI
 if typeof(previous) == "table" and typeof(previous.destroy) == "function" then
     pcall(previous.destroy)
 end
 
-local state = {
+local S = {
     flying = false,
     invisible = false,
     god = false,
@@ -48,40 +89,42 @@ local state = {
     noclip = false,
     speedMode = false,
     antiAfk = false,
-    antiAfkConn = nil,
-    keepAliveConn = nil,
-    lastInput = 0,
-    lastKeepAlive = 0,
     collapsed = false,
+    panelOpen = true,
+
     speed = CONFIG.defaultSpeed,
     walkSpeedValue = CONFIG.defaultWalkSpeed,
     originalWalkSpeed = nil,
+
     flyConn = nil,
     invisConn = nil,
     invisAdded = nil,
+    invisTick = 0,
     invisSnapshot = setmetatable({}, { __mode = "k" }),
     invisApplied = setmetatable({}, { __mode = "k" }),
-    hardened = setmetatable({}, { __mode = "k" }),
+
+    humSnapshot = setmetatable({}, { __mode = "k" }),
     godConn = nil,
-    godHealthConn = nil,
     godStateConn = nil,
-    godHooks = false,
-    godHum = nil,
-    godShared = nil,
-    godPinAt = 0,
-    invisTick = 0,
-    proxTick = 0,
-    proxConn = nil,
-    proxApplied = setmetatable({}, { __mode = "k" }),
+    godDiedConn = nil,
+    godTick = 0,
+
+    noclipConn = nil,
+    noclipSnapshot = setmetatable({}, { __mode = "k" }),
+    noclipAdded = nil,
+
+    speedConn = nil,
+    speedTick = 0,
+
+    antiAfkConn = nil,
+
     espConn = nil,
     espFolder = nil,
     espObjects = {},
     espCount = 0,
-    espClock = 0,
-    noclipConn = nil,
-    speedConn = nil,
-    antiAfkConn = nil,
-    events = {},
+    espTick = 0,
+
+    nearby = setmetatable({}, { __mode = "k" }),
 }
 
 local keys = {
@@ -103,46 +146,193 @@ local KEYMAP = {
     [Enum.KeyCode.RightControl] = "down",
 }
 
+local connections = {}
+local charConnections = {}
+local gui
+local UI
 local M
 local destroy
-local updateUI
-local syncSpeedSlider
-local gui
+local refreshUI = function() end
+local setCollapsed = function() end
+local notify = function() end
+
+-- 3. HELPERS --------------------------------------------------------------
 
 local function connect(signal, fn)
     local connection = signal:Connect(fn)
-    table.insert(state.events, connection)
+    connections[#connections + 1] = connection
     return connection
+end
+
+local function connectChar(signal, fn)
+    local connection = signal:Connect(fn)
+    charConnections[#charConnections + 1] = connection
+    return connection
+end
+
+local function disconnectChar()
+    for _, connection in ipairs(charConnections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(charConnections)
 end
 
 local function getCharacter()
     local char = LocalPlayer.Character
-    if not char or not char.Parent then
-        return nil
-    end
+    if not char or not char.Parent then return nil end
     return char
+end
+
+local function getHumanoid()
+    local char = getCharacter()
+    return char and char:FindFirstChildOfClass("Humanoid") or nil
 end
 
 local function getParts()
     local char = getCharacter()
     if not char then return nil end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hum or not hrp or hum.Health <= 0 then
-        return nil
-    end
-    return hum, hrp
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not root or humanoid.Health <= 0 then return nil end
+    return humanoid, root
 end
 
-local function awaitCharacter(timeout)
-    local deadline = os.clock() + (timeout or 5)
-    local char = getCharacter()
-    while not char and os.clock() < deadline do
-        task.wait(0.1)
-        char = getCharacter()
-    end
-    return char
+local function viewport()
+    local camera = workspace.CurrentCamera
+    return camera and camera.ViewportSize or Vector2.new(1280, 720)
 end
+
+local function safeCall(label, fn)
+    local ok, err = pcall(fn)
+    if not ok then
+        warn(string.format("[FlyUI] %s failed: %s", label, tostring(err)))
+        notify(string.format("%s failed", label), "error")
+        if UI then UI.status(string.sub(tostring(err), 1, 60), "error") end
+    end
+    return ok
+end
+
+local function new(className, props, parent)
+    local inst = Instance.new(className)
+    for prop, value in pairs(props) do
+        inst[prop] = value
+    end
+    if parent then inst.Parent = parent end
+    return inst
+end
+
+local function corner(inst, radius)
+    new("UICorner", { CornerRadius = UDim.new(0, radius) }, inst)
+end
+
+-- 4. FEATURES -------------------------------------------------------------
+
+local function faceYaw(root)
+    if not CONFIG.faceCamera then return end
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    local look = camera.CFrame.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.05 then return end
+    local position = root.Position
+    root.CFrame = CFrame.lookAt(position, position + flat.Unit)
+end
+
+local function computeMoveVector(cameraCFrame, input)
+    local move = Vector3.zero
+    if input.forward then move += cameraCFrame.LookVector end
+    if input.back then move -= cameraCFrame.LookVector end
+    if input.right then move += cameraCFrame.RightVector end
+    if input.left then move -= cameraCFrame.RightVector end
+    if input.up then move += Vector3.yAxis end
+    if input.down then move -= Vector3.yAxis end
+    if move.Magnitude > 1e-4 then
+        return move.Unit
+    end
+    return Vector3.zero
+end
+
+local function flyStep()
+    if not S.flying then return end
+    local humanoid, root = getParts()
+    if not humanoid or not root then
+        S.flying = false
+        if S.flyConn then
+            S.flyConn:Disconnect()
+            S.flyConn = nil
+        end
+        if humanoid then humanoid.PlatformStand = false end
+        refreshUI()
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    local move = computeMoveVector(camera.CFrame, keys)
+    root.AssemblyAngularVelocity = Vector3.zero
+    if move.Magnitude > 0 then
+        root.AssemblyLinearVelocity = move * S.speed
+        faceYaw(root)
+    else
+        root.AssemblyLinearVelocity = Vector3.zero
+    end
+end
+
+local function stopFly()
+    S.flying = false
+    if S.flyConn then
+        S.flyConn:Disconnect()
+        S.flyConn = nil
+    end
+    local humanoid, root = getParts()
+    if humanoid then
+        pcall(function() humanoid.PlatformStand = false end)
+    end
+    if root then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    table.clear(keys)
+    refreshUI()
+    return true
+end
+
+local function startFly()
+    if S.flying then return true end
+    local humanoid = select(1, getParts())
+    S.flying = true
+    refreshUI()
+    if humanoid then
+        humanoid.PlatformStand = true
+        S.flyConn = RunService.Heartbeat:Connect(flyStep)
+    else
+        task.spawn(function()
+            local deadline = os.clock() + 8
+            while os.clock() < deadline and S.flying and not getParts() do
+                task.wait(0.1)
+            end
+            local hum = select(1, getParts())
+            if S.flying and hum then
+                hum.PlatformStand = true
+                if not S.flyConn then
+                    S.flyConn = RunService.Heartbeat:Connect(flyStep)
+                end
+            elseif S.flying then
+                S.flying = false
+            end
+            refreshUI()
+        end)
+    end
+    return true
+end
+
+local function toggleFly()
+    if S.flying then return stopFly() end
+    return startFly()
+end
+
+-- invisibility ------------------------------------------------------------
 
 local function invisKind(inst)
     if inst:IsA("BasePart") then return "part" end
@@ -150,7 +340,6 @@ local function invisKind(inst)
     if inst:IsA("Shirt") then return "shirt" end
     if inst:IsA("Pants") then return "pants" end
     if inst:IsA("ShirtGraphic") then return "graphic" end
-    if inst:IsA("SurfaceAppearance") then return "surface" end
     if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam")
         or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles")
         or inst:IsA("Light") or inst:IsA("BillboardGui") or inst:IsA("SurfaceGui")
@@ -160,15 +349,15 @@ local function invisKind(inst)
     return nil
 end
 
-local function snapshotOf(inst)
+local function invisSnapshotOf(inst)
     local kind = invisKind(inst)
     if not kind then return nil end
-    local existing = state.invisSnapshot[inst]
+    local existing = S.invisSnapshot[inst]
     if existing then return existing end
-    if state.invisApplied[inst] then return nil end
     local snap = { kind = kind }
     if kind == "part" then
         snap.transparency = inst.Transparency
+        snap.ltm = inst.LocalTransparencyModifier
         snap.canQuery = inst.CanQuery
         snap.canTouch = inst.CanTouch
     elseif kind == "decal" then
@@ -179,26 +368,22 @@ local function snapshotOf(inst)
         snap.template = inst.PantsTemplate
     elseif kind == "graphic" then
         snap.template = inst.Graphic
-    elseif kind == "surface" then
-        snap.parent = inst.Parent
     elseif kind == "effect" then
         snap.enabled = inst.Enabled
     end
-    state.invisSnapshot[inst] = snap
+    S.invisSnapshot[inst] = snap
     return snap
 end
 
 local function hideAsset(inst)
-    local snap = snapshotOf(inst)
+    local snap = invisSnapshotOf(inst)
     if not snap then return end
-    state.invisApplied[inst] = true
+    S.invisApplied[inst] = true
     if snap.kind == "part" then
         inst.LocalTransparencyModifier = 1
-        inst.CanQuery = false
-        inst.CanTouch = false
-        if inst.Name ~= "HumanoidRootPart" then
-            inst.Transparency = 1
-        end
+        if inst.CanQuery then inst.CanQuery = false end
+        if inst.CanTouch then inst.CanTouch = false end
+        if inst.Name ~= "HumanoidRootPart" then inst.Transparency = 1 end
     elseif snap.kind == "decal" then
         inst.Transparency = 1
     elseif snap.kind == "shirt" then
@@ -207,25 +392,18 @@ local function hideAsset(inst)
         inst.PantsTemplate = ""
     elseif snap.kind == "graphic" then
         inst.Graphic = ""
-    elseif snap.kind == "surface" then
-        inst.Parent = nil
     elseif snap.kind == "effect" then
         inst.Enabled = false
     end
 end
 
 local function showAsset(inst)
-    local snap = state.invisSnapshot[inst]
-    state.invisApplied[inst] = nil
-    if not snap then
-        if inst:IsA("BasePart") and inst.Parent then
-            pcall(function() inst.LocalTransparencyModifier = 0 end)
-        end
-        return
-    end
+    local snap = S.invisSnapshot[inst]
+    S.invisApplied[inst] = nil
+    if not snap then return end
     pcall(function()
         if snap.kind == "part" then
-            inst.LocalTransparencyModifier = 0
+            inst.LocalTransparencyModifier = snap.ltm or 0
             inst.CanQuery = snap.canQuery
             inst.CanTouch = snap.canTouch
             if inst.Name ~= "HumanoidRootPart" then
@@ -239,37 +417,35 @@ local function showAsset(inst)
             inst.PantsTemplate = snap.template
         elseif snap.kind == "graphic" then
             inst.Graphic = snap.template
-        elseif snap.kind == "surface" then
-            if snap.parent then inst.Parent = snap.parent end
         elseif snap.kind == "effect" then
             inst.Enabled = snap.enabled
         end
     end)
 end
 
-local function setHumanoidHidden(hum, hidden)
-    if not hum then return end
+local function setHumanoidHidden(humanoid, hidden)
+    if not humanoid then return end
     if hidden then
-        if not state.invisApplied[hum] then
-            state.invisSnapshot[hum] = {
+        if not S.invisApplied[humanoid] then
+            S.invisSnapshot[humanoid] = {
                 kind = "humanoid",
-                display = hum.DisplayDistanceType,
-                nameDistance = hum.NameDisplayDistance,
-                healthDistance = hum.HealthDisplayDistance,
+                display = humanoid.DisplayDistanceType,
+                nameDistance = humanoid.NameDisplayDistance,
+                healthDistance = humanoid.HealthDisplayDistance,
             }
-            state.invisApplied[hum] = true
+            S.invisApplied[humanoid] = true
         end
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        hum.NameDisplayDistance = 0
-        hum.HealthDisplayDistance = 0
+        humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        humanoid.NameDisplayDistance = 0
+        humanoid.HealthDisplayDistance = 0
     else
-        local snap = state.invisSnapshot[hum]
-        state.invisApplied[hum] = nil
+        local snap = S.invisSnapshot[humanoid]
+        S.invisApplied[humanoid] = nil
         if snap and snap.kind == "humanoid" then
             pcall(function()
-                hum.DisplayDistanceType = snap.display
-                hum.NameDisplayDistance = snap.nameDistance
-                hum.HealthDisplayDistance = snap.healthDistance
+                humanoid.DisplayDistanceType = snap.display
+                humanoid.NameDisplayDistance = snap.nameDistance
+                humanoid.HealthDisplayDistance = snap.healthDistance
             end)
         end
     end
@@ -297,25 +473,14 @@ local function revealCharacter(char)
     end
 end
 
-local function repairCharacter(char)
-    if not char then return end
-    for _, inst in ipairs(char:GetDescendants()) do
-        if inst:IsA("BasePart") then
-            if inst.LocalTransparencyModifier ~= 0 then
-                pcall(function() inst.LocalTransparencyModifier = 0 end)
-            end
-        end
-    end
-end
-
 local function stopInvisLoop()
-    if state.invisConn then
-        state.invisConn:Disconnect()
-        state.invisConn = nil
+    if S.invisConn then
+        S.invisConn:Disconnect()
+        S.invisConn = nil
     end
-    if state.invisAdded then
-        state.invisAdded:Disconnect()
-        state.invisAdded = nil
+    if S.invisAdded then
+        S.invisAdded:Disconnect()
+        S.invisAdded = nil
     end
 end
 
@@ -324,26 +489,26 @@ local function startInvisLoop()
     local char = getCharacter()
     if not char then return end
     hideCharacter(char)
-    state.invisAdded = char.DescendantAdded:Connect(function(inst)
-        if not state.invisible then return end
+    S.invisAdded = char.DescendantAdded:Connect(function(inst)
+        if not S.invisible then return end
         if inst:IsA("Humanoid") then
             setHumanoidHidden(inst, true)
         else
             hideAsset(inst)
         end
     end)
-    state.invisConn = RunService.Heartbeat:Connect(function()
-        if not state.invisible then return end
-        -- 10 Hz is enough: transparency persists between frames, and scanning
-        -- every descendant at 60 Hz was the frame-time cost in busy rigs.
+    S.invisConn = RunService.Heartbeat:Connect(function()
+        if not S.invisible then return end
+        -- 10 Hz: transparency survives between frames, and a full descendant
+        -- walk at frame rate was the cost in busy rigs.
         local now = os.clock()
-        if now - state.invisTick < 0.1 then return end
-        state.invisTick = now
+        if now - S.invisTick < CONFIG.invisRefresh then return end
+        S.invisTick = now
         local c = getCharacter()
         if not c then return end
         for _, inst in ipairs(c:GetDescendants()) do
             if inst:IsA("BasePart") then
-                local snap = snapshotOf(inst)
+                local snap = invisSnapshotOf(inst)
                 if snap then
                     if inst.LocalTransparencyModifier ~= 1 then inst.LocalTransparencyModifier = 1 end
                     if inst.CanQuery then inst.CanQuery = false end
@@ -361,843 +526,333 @@ local function startInvisLoop()
     end)
 end
 
-local function proxRestore(char)
-    if not char or not char.Parent then return end
-    for _, inst in ipairs(char:GetDescendants()) do
-        if inst:IsA("BasePart") then
-            pcall(function() inst.LocalTransparencyModifier = 0 end)
-        elseif inst:IsA("Decal") or inst:IsA("Texture") then
-            pcall(function() inst.Transparency = 0 end)
-        end
-    end
-end
-
-local function proxApply(char)
-    if not char then return end
-    state.proxApplied[char] = true
-    for _, inst in ipairs(char:GetDescendants()) do
-        if inst:IsA("BasePart") then
-            pcall(function() inst.LocalTransparencyModifier = CONFIG.proximityTransparency end)
-        elseif inst:IsA("Decal") or inst:IsA("Texture") then
-            pcall(function() inst.Transparency = CONFIG.proximityTransparency end)
-        end
-    end
-end
-
-local function stepProximity()
-    if not state.invisible then return end
-    local _, myHrp = getParts()
-    if not myHrp then return end
-    local near = {}
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if char and hrp then
-                local dist = (hrp.Position - myHrp.Position).Magnitude
-                if dist <= CONFIG.proximityRadius then
-                    near[char] = true
-                    if not state.proxApplied[char] then proxApply(char) end
-                end
-            end
-        end
-    end
-    for char in pairs(state.proxApplied) do
-        if not near[char] or not char.Parent then
-            state.proxApplied[char] = nil
-            proxRestore(char)
-        end
-    end
-end
-
-local function stopProximityLoop()
-    if state.proxConn then
-        state.proxConn:Disconnect()
-        state.proxConn = nil
-    end
-end
-
-local function startProximityLoop()
-    stopProximityLoop()
-    state.proxConn = RunService.Heartbeat:Connect(function()
-        if not state.invisible then return end
-        local now = os.clock()
-        if now - state.proxTick < 0.2 then return end
-        state.proxTick = now
-        stepProximity()
-    end)
-end
-
-local function hardenHumanoid(hum)
-    if not hum then return end
-    if hum.BreakJointsOnDeath then
-        pcall(function() hum.BreakJointsOnDeath = false end)
-    end
-    if hum.RequiresNeck then
-        pcall(function() hum.RequiresNeck = false end)
-    end
-    if not state.hardened[hum] then
-        state.hardened[hum] = true
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end)
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end)
-    end
-end
-
-local function relaxHumanoid(hum)
-    if not hum then return end
-    state.hardened[hum] = nil
-    pcall(function() hum.BreakJointsOnDeath = true end)
-    pcall(function() hum.RequiresNeck = true end)
-    pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true) end)
-    pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end)
-    pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true) end)
-end
-
-local function setHealthSafe(hum, value)
-    return (pcall(function() hum.Health = value end))
-end
-
-local function installGodHooks()
-    if state.godHooks then return true end
-    local genvTable = nil
-    if typeof(getgenv) == "function" then
-        pcall(function() genvTable = getgenv() end)
-    end
-
-    if type(genvTable) == "table" and type(genvTable.__FlyUIGodHooks) == "table" then
-        local shared = genvTable.__FlyUIGodHooks
-        -- If a previous session left a poisoned/broken hook marker, do not reuse.
-        if shared.broken then
-            shared.owner = nil
-            shared.hum = nil
-            genvTable.__FlyUIGodHooks = nil
-            return false, "session poisoned by old hook; rejoin server"
-        end
-        shared.owner = state
-        state.godShared = shared
-        state.godHooks = true
-        return true
-    end
-
-    -- Real executor evidence: global __namecall hook caused C stack overflow and
-    -- poisoned every namecall (HttpGet/UI). Skip hook there; safe HP/state pin
-    -- layers still run.
-    local exName = ""
-    if typeof(identifyexecutor) == "function" then
-        pcall(function() exName = tostring(identifyexecutor() or "") end)
-    end
-    if string.lower(exName):find("real", 1, true) then
-        return false, "hook skipped on " .. exName .. " (safe HP pin active)"
-    end
-
-    if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
-        return false
-    end
-    if typeof(getrawmetatable) ~= "function" then return false end
-    if type(table.pack) ~= "function" or type(table.unpack) ~= "function" then return false end
-
-    local mt = getrawmetatable(game)
-    if type(mt) ~= "table" then return false end
-    local original = rawget(mt, "__namecall")
-    if type(original) ~= "function" then return false end
-
-    local shared = { owner = state, hum = nil, broken = false }
-    if type(genvTable) == "table" then
-        genvTable.__FlyUIGodHooks = shared
-    end
-    state.godShared = shared
-
-    local wasReadonly = false
-    if typeof(isreadonly) == "function" then
-        pcall(function() wasReadonly = isreadonly(mt) end)
-    end
-    if typeof(setreadonly) == "function" then
-        pcall(function() setreadonly(mt, false) end)
-    end
-
-    local depth = 0
-    local function hook(self, ...)
-        local owner = shared.owner
-        if depth > 0 or not owner or not owner.god then
-            return original(self, ...)
-        end
-        local hum = shared.hum
-        if not hum or self ~= hum then
-            return original(self, ...)
-        end
-        depth = depth + 1
-        local ok, method = pcall(getnamecallmethod)
-        if not ok then
-            depth = depth - 1
-            return original(self, ...)
-        end
-        if method == "TakeDamage" or method == "BreakJoints" or method == "Destroy" then
-            depth = depth - 1
-            return nil
-        end
-        if method == "ChangeState" then
-            local nextState = ...
-            if nextState == Enum.HumanoidStateType.Dead
-                or nextState == Enum.HumanoidStateType.Ragdoll
-                or nextState == Enum.HumanoidStateType.FallingDown then
-                depth = depth - 1
-                return nil
-            end
-        end
-        local pack = table.pack(original(self, ...))
-        depth = depth - 1
-        return table.unpack(pack, 1, pack.n)
-    end
-
-    local wrapped = hook
-    if typeof(newcclosure) == "function" then
-        pcall(function() wrapped = newcclosure(hook) end)
-    end
-
-    local okHook = pcall(hookmetamethod, game, "__namecall", wrapped)
-    if typeof(setreadonly) == "function" and wasReadonly then
-        pcall(function() setreadonly(mt, true) end)
-    end
-
-    if okHook then
-        state.godHooks = true
-        return true
-    end
-    shared.broken = true
-    if type(genvTable) == "table" then genvTable.__FlyUIGodHooks = nil end
-    state.godShared = nil
-    return false
-end
-
-local function godTarget()
-    local hum = select(1, getParts())
-    if hum then return hum end
-    local char = getCharacter()
-    return char and char:FindFirstChildOfClass("Humanoid") or nil
-end
-
-local function pinGod()
-    if not state.god then return end
-    local hum = godTarget()
-    if not hum then return end
-    state.godHum = hum
-    if state.godShared then state.godShared.hum = hum end
-    hardenHumanoid(hum)
-    if hum.Health < hum.MaxHealth or hum.Health <= 0 then
-        setHealthSafe(hum, math.max(hum.MaxHealth, 1))
-    end
-end
-
-local function stopGodLoop()
-    if state.godConn then
-        state.godConn:Disconnect()
-        state.godConn = nil
-    end
-    if state.godHealthConn then
-        state.godHealthConn:Disconnect()
-        state.godHealthConn = nil
-    end
-    if state.godStateConn then
-        state.godStateConn:Disconnect()
-        state.godStateConn = nil
-    end
-    state.godHum = nil
-    if state.godShared then state.godShared.hum = nil end
-end
-
-local function startGodLoop()
-    stopGodLoop()
-    local hookOk, hookReason = installGodHooks()
-    local hum = godTarget()
-    if hum then
-        hardenHumanoid(hum)
-        setHealthSafe(hum, math.max(hum.MaxHealth, 1))
-        state.godHum = hum
-        if state.godShared then state.godShared.hum = hum end
-        state.godHealthConn = hum.HealthChanged:Connect(function()
-            if not state.god then return end
-            -- Never write Health from inside HealthChanged: the write fires the
-            -- same signal and the two handlers ping-pong at frame rate.
-            local now = os.clock()
-            if now - state.godPinAt < 0.1 then return end
-            state.godPinAt = now
-            task.defer(pinGod)
-        end)
-        state.godStateConn = hum.StateChanged:Connect(function(_, newState)
-            if not state.god then return end
-            if newState == Enum.HumanoidStateType.Dead
-                or newState == Enum.HumanoidStateType.Ragdoll
-                or newState == Enum.HumanoidStateType.FallingDown then
-                local h = godTarget()
-                if h then
-                    pcall(function() h:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-                    hardenHumanoid(h)
-                    setHealthSafe(h, math.max(h.MaxHealth, 1))
-                end
-            end
-        end)
-    end
-    state.godConn = RunService.Heartbeat:Connect(pinGod)
-    return hookOk, hookReason
-end
-
 local function setInvisible(on)
     on = not not on
-    if on == state.invisible then return true end
-    state.invisible = on
-    updateUI()
+    if on == S.invisible then return true end
+    S.invisible = on
+    refreshUI()
     if on then
         startInvisLoop()
-        startProximityLoop()
         if not getCharacter() then
-            -- Click before spawn: wait on a separate thread so the button and
-            -- the panel never look dead while the character loads.
             task.spawn(function()
-                awaitCharacter(5)
-                if state.invisible and LocalPlayer.Character then
+                local deadline = os.clock() + 8
+                while os.clock() < deadline and S.invisible and not getCharacter() do
+                    task.wait(0.1)
+                end
+                if S.invisible and getCharacter() then
                     startInvisLoop()
-                    startProximityLoop()
                 end
             end)
         end
     else
-        local char = getCharacter()
         stopInvisLoop()
-        stopProximityLoop()
-        if char then
-            revealCharacter(char)
-            repairCharacter(char)
-            task.defer(function()
-                local c = getCharacter()
-                if c and not state.invisible then
-                    revealCharacter(c)
-                    repairCharacter(c)
-                end
-            end)
-        end
-        table.clear(state.invisSnapshot)
-        table.clear(state.invisApplied)
+        local char = getCharacter()
+        if char then revealCharacter(char) end
+        task.defer(function()
+            local c = getCharacter()
+            if c and not S.invisible then revealCharacter(c) end
+            table.clear(S.invisSnapshot)
+            table.clear(S.invisApplied)
+        end)
     end
-    updateUI()
+    refreshUI()
     return true
 end
 
 local function toggleInvisible()
-    return setInvisible(not state.invisible)
+    return setInvisible(not S.invisible)
 end
 
-local function setGodMode(on)
-    on = not not on
-    if on == state.god then return true end
-    state.god = on
-    local hookOk, hookReason = true, nil
-    if on then
-        hookOk, hookReason = startGodLoop()
-        -- Apply even before character exists (pre-spawn toggle); CharacterAdded
-        -- path will re-run startGodLoop when the humanoid appears.
-        task.spawn(function()
-            local hum = awaitCharacter(5)
-            if state.god and hum then
-                startGodLoop()
+-- god mode ----------------------------------------------------------------
+
+local function hardenHumanoid(humanoid)
+    if not humanoid then return end
+    local snap = S.humSnapshot[humanoid]
+    if not snap then
+        snap = {
+            breakJoints = humanoid.BreakJointsOnDeath,
+            requiresNeck = humanoid.RequiresNeck,
+        }
+        S.humSnapshot[humanoid] = snap
+    end
+    if humanoid.BreakJointsOnDeath then
+        pcall(function() humanoid.BreakJointsOnDeath = false end)
+    end
+    if humanoid.RequiresNeck then
+        pcall(function() humanoid.RequiresNeck = false end)
+    end
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end)
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false) end)
+end
+
+local function relaxHumanoid(humanoid)
+    if not humanoid then return end
+    local snap = S.humSnapshot[humanoid]
+    S.humSnapshot[humanoid] = nil
+    if snap then
+        pcall(function()
+            humanoid.BreakJointsOnDeath = snap.breakJoints
+            humanoid.RequiresNeck = snap.requiresNeck
+        end)
+    end
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, true) end)
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end)
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true) end)
+end
+
+local function pinGod()
+    if not S.god then return end
+    local humanoid = getHumanoid()
+    if not humanoid then return end
+    hardenHumanoid(humanoid)
+    if humanoid.Health < humanoid.MaxHealth then
+        pcall(function() humanoid.Health = humanoid.MaxHealth end)
+    end
+    if humanoid:GetState() == Enum.HumanoidStateType.Dead then
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    end
+end
+
+local function stopGodLoop()
+    if S.godConn then
+        S.godConn:Disconnect()
+        S.godConn = nil
+    end
+    if S.godStateConn then
+        S.godStateConn:Disconnect()
+        S.godStateConn = nil
+    end
+    if S.godDiedConn then
+        S.godDiedConn:Disconnect()
+        S.godDiedConn = nil
+    end
+end
+
+local function startGodLoop()
+    stopGodLoop()
+    local humanoid = getHumanoid()
+    if humanoid then
+        hardenHumanoid(humanoid)
+        pcall(function() humanoid.Health = humanoid.MaxHealth end)
+        S.godStateConn = humanoid.StateChanged:Connect(function(_, newState)
+            if not S.god then return end
+            if newState == Enum.HumanoidStateType.Dead
+                or newState == Enum.HumanoidStateType.Ragdoll
+                or newState == Enum.HumanoidStateType.FallingDown then
+                task.defer(pinGod)
             end
         end)
+        S.godDiedConn = humanoid.Died:Connect(function()
+            if S.god then task.defer(pinGod) end
+        end)
+    end
+    S.godConn = RunService.Heartbeat:Connect(function()
+        if not S.god then return end
+        local now = os.clock()
+        if now - S.godTick < 0.1 then return end
+        S.godTick = now
+        pinGod()
+    end)
+end
+
+-- No __namecall hook: on Real the saved "original" is a trampoline that
+-- re-enters the hook and overflows the C stack, poisoning every namecall
+-- (HttpGet, GUI writes, toggles). The state/joint/health layers below cover
+-- what a client is able to cover; a server-authoritative kill still lands.
+local function setGodMode(on)
+    on = not not on
+    if on == S.god then return true end
+    S.god = on
+    if on then
+        startGodLoop()
+        if not getHumanoid() then
+            task.spawn(function()
+                local deadline = os.clock() + 8
+                while os.clock() < deadline and S.god and not getHumanoid() do
+                    task.wait(0.1)
+                end
+                if S.god and getHumanoid() then startGodLoop() end
+            end)
+        end
     else
         stopGodLoop()
-        local hum = godTarget()
-        if hum then
-            relaxHumanoid(hum)
-            if hum.Health > hum.MaxHealth then
-                setHealthSafe(hum, hum.MaxHealth)
+        local humanoid = getHumanoid()
+        if humanoid then
+            relaxHumanoid(humanoid)
+            if humanoid.Health > humanoid.MaxHealth then
+                pcall(function() humanoid.Health = humanoid.MaxHealth end)
             end
         end
     end
-    updateUI()
-    if on and not hookOk then
-        local msg = (type(hookReason) == "string" and hookReason ~= "") and ("GOD: ON (safe mode) - " .. hookReason) or "GOD: ON (safe HP pin; no hook)"
-        if ui and ui.statusLabel then
-            ui.statusLabel.TextColor3 = Color3.fromRGB(255, 185, 90)
-            ui.statusLabel.Text = msg
-            task.delay(4, function()
-                if ui and ui.statusLabel and state.god then
-                    ui.statusLabel.TextColor3 = Color3.fromRGB(120, 126, 136)
-                    if updateUI then updateUI() end
-                end
-            end)
-        end
-        warn("[FlyUI] " .. msg)
-    end
+    refreshUI()
     return true
 end
 
 local function toggleGodMode()
-    return setGodMode(not state.god)
+    return setGodMode(not S.god)
 end
 
-local function computeMoveVector(camCFrame, input)
-    local move = Vector3.zero
-    if input.forward then move += camCFrame.LookVector end
-    if input.back then move -= camCFrame.LookVector end
-    if input.right then move += camCFrame.RightVector end
-    if input.left then move -= camCFrame.RightVector end
-    if input.up then move += Vector3.yAxis end
-    if input.down then move -= Vector3.yAxis end
-    if move.Magnitude > 1e-4 then
-        return move.Unit
-    end
-    return Vector3.zero
-end
-
-local function faceCamera(hrp)
-    if not CONFIG.faceCamera then return end
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local look = cam.CFrame.LookVector
-    local flat = Vector3.new(look.X, 0, look.Z)
-    if flat.Magnitude < 0.05 then return end
-    local pos = hrp.Position
-    hrp.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
-end
-
-local function stepFly()
-    if not state.flying then return end
-    local hum, hrp = getParts()
-    if not hum or not hrp then
-        state.flying = false
-        if state.flyConn then
-            state.flyConn:Disconnect()
-            state.flyConn = nil
-        end
-        updateUI()
-        return
-    end
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local move = computeMoveVector(cam.CFrame, keys)
-    faceCamera(hrp)
-    if move.Magnitude > 0 then
-        hrp.AssemblyLinearVelocity = move * state.speed
-    else
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end
-end
-
-local function startFly()
-    if state.flying then return true end
-    state.flying = true
-    updateUI()
-    task.spawn(function()
-        if not getParts() then awaitCharacter(3) end
-        local hum = getParts()
-        if not hum or not state.flying then
-            if state.flying and not hum then
-                state.flying = false
-                updateUI()
-            end
-            return
-        end
-        hum.PlatformStand = true
-        if state.flyConn then state.flyConn:Disconnect() end
-        state.flyConn = RunService.Heartbeat:Connect(stepFly)
-    end)
-    return true
-end
-
-local function stopFly()
-    state.flying = false
-    if state.flyConn then
-        state.flyConn:Disconnect()
-        state.flyConn = nil
-    end
-    local hum, hrp = getParts()
-    if hum then hum.PlatformStand = false end
-    if hrp then hrp.AssemblyLinearVelocity = Vector3.zero end
-    updateUI()
-    return true
-end
-
-local function toggleFly()
-    if state.flying then return stopFly() end
-    return startFly()
-end
-
-local function espColor(plr)
-    local ok, color = pcall(function() return plr.TeamColor.Color end)
-    if ok and color then return color end
-    return CONFIG.espColor
-end
-
-local function destroyEsp(plr)
-    local obj = state.espObjects[plr]
-    if not obj then return end
-    state.espObjects[plr] = nil
-    if obj.highlight then pcall(function() obj.highlight:Destroy() end) end
-    if obj.billboard then pcall(function() obj.billboard:Destroy() end) end
-end
-
-local function clearEsp()
-    for plr in pairs(state.espObjects) do
-        destroyEsp(plr)
-    end
-    state.espCount = 0
-end
-
-local function createEsp(plr)
-    local folder = state.espFolder
-    if not folder or not folder.Parent then return nil end
-    local existing = state.espObjects[plr]
-    if existing and existing.highlight and existing.highlight.Parent
-        and existing.billboard and existing.billboard.Parent then
-        return existing
-    end
-    if existing then destroyEsp(plr) end
-
-    local color = espColor(plr)
-
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ESP_" .. plr.Name
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.FillColor = color
-    highlight.FillTransparency = 0.62
-    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-    highlight.OutlineTransparency = 0
-    highlight.Enabled = false
-    highlight.Parent = folder
-
-    local billboard = Instance.new("BillboardGui")
-    billboard.Name = "ESP_" .. plr.Name
-    billboard.Size = UDim2.fromOffset(210, 60)
-    billboard.StudsOffset = Vector3.new(0, 3.6, 0)
-    billboard.AlwaysOnTop = true
-    billboard.MaxDistance = CONFIG.espMaxDistance
-    billboard.LightInfluence = 0
-    billboard.Enabled = false
-    billboard.Parent = folder
-
-    local card = Instance.new("Frame")
-    card.Name = "Card"
-    card.Size = UDim2.fromScale(1, 1)
-    card.BackgroundColor3 = Color3.fromRGB(14, 16, 20)
-    card.BackgroundTransparency = 0.12
-    card.BorderSizePixel = 0
-    card.Parent = billboard
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = color
-    stroke.Transparency = 0.28
-    stroke.Thickness = 1
-    stroke.Parent = card
-
-    local accent = Instance.new("Frame")
-    accent.Name = "Accent"
-    accent.BackgroundColor3 = color
-    accent.BorderSizePixel = 0
-    accent.Position = UDim2.fromOffset(0, 8)
-    accent.Size = UDim2.new(0, 3, 1, -16)
-    accent.Parent = card
-    Instance.new("UICorner", accent).CornerRadius = UDim.new(1, 0)
-
-    local nameLabel = Instance.new("TextLabel")
-    nameLabel.Name = "Name"
-    nameLabel.BackgroundTransparency = 1
-    nameLabel.Position = UDim2.fromOffset(10, 6)
-    nameLabel.Size = UDim2.new(1, -18, 0, 16)
-    nameLabel.Font = Enum.Font.GothamBold
-    nameLabel.TextSize = 12
-    nameLabel.TextColor3 = Color3.fromRGB(244, 247, 250)
-    nameLabel.TextStrokeTransparency = 0.8
-    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLabel.Text = plr.Name
-    nameLabel.Parent = card
-
-    local infoLabel = Instance.new("TextLabel")
-    infoLabel.Name = "Info"
-    infoLabel.BackgroundTransparency = 1
-    infoLabel.Position = UDim2.fromOffset(10, 23)
-    infoLabel.Size = UDim2.new(1, -18, 0, 13)
-    infoLabel.Font = Enum.Font.GothamMedium
-    infoLabel.TextSize = 10
-    infoLabel.TextColor3 = Color3.fromRGB(186, 194, 204)
-    infoLabel.TextXAlignment = Enum.TextXAlignment.Left
-    infoLabel.Text = "HP --  |  -- studs"
-    infoLabel.Parent = card
-
-    local barBg = Instance.new("Frame")
-    barBg.Name = "BarBackground"
-    barBg.Size = UDim2.new(1, -20, 0, 7)
-    barBg.Position = UDim2.fromOffset(10, 41)
-    barBg.BackgroundColor3 = Color3.fromRGB(38, 42, 50)
-    barBg.BackgroundTransparency = 0
-    barBg.BorderSizePixel = 0
-    barBg.Parent = card
-    local bgCorner = Instance.new("UICorner")
-    bgCorner.CornerRadius = UDim.new(1, 0)
-    bgCorner.Parent = barBg
-
-    local barFill = Instance.new("Frame")
-    barFill.Name = "BarFill"
-    barFill.Size = UDim2.fromScale(1, 1)
-    barFill.BackgroundColor3 = Color3.fromRGB(90, 220, 120)
-    barFill.BorderSizePixel = 0
-    barFill.Parent = barBg
-    local fillCorner = Instance.new("UICorner")
-    fillCorner.CornerRadius = UDim.new(1, 0)
-    fillCorner.Parent = barFill
-
-    local obj = {
-        highlight = highlight,
-        billboard = billboard,
-        nameLabel = nameLabel,
-        barFill = barFill,
-        infoLabel = infoLabel,
-        accent = accent,
-        stroke = stroke,
-    }
-    state.espObjects[plr] = obj
-    return obj
-end
-
-local function refreshEsp()
-    if not state.esp then return end
-    local now = os.clock()
-    local throttled = (now - state.espClock) >= CONFIG.espRefresh
-    if throttled then state.espClock = now end
-    local _, myHrp = getParts()
-    local visibleCount = 0
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local obj = createEsp(plr)
-            if obj then
-                local dist = (myHrp and hrp) and (hrp.Position - myHrp.Position).Magnitude or math.huge
-                local detector = state.invisible and dist <= CONFIG.proximityRadius
-                local visible = hrp ~= nil and hum ~= nil and hum.Health > 0
-                    and dist <= CONFIG.espMaxDistance and not detector
-                obj.highlight.Enabled = visible
-                obj.billboard.Enabled = visible
-                if visible then
-                    visibleCount += 1
-                    obj.highlight.Adornee = char
-                    obj.billboard.Adornee = hrp
-                    if throttled then
-                        local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-                        obj.barFill.Size = UDim2.fromScale(ratio, 1)
-                        obj.barFill.BackgroundColor3 = Color3.fromRGB(
-                            math.floor(255 * (1 - ratio)),
-                            math.floor(70 + 150 * ratio),
-                            math.floor(90 + 40 * ratio)
-                        )
-                        obj.infoLabel.Text = string.format(
-                            "%d / %d  |  %d studs",
-                            math.floor(hum.Health + 0.5),
-                            math.floor(hum.MaxHealth + 0.5),
-                            math.floor(dist + 0.5)
-                        )
-                    end
-                else
-                    obj.highlight.Adornee = nil
-                    obj.billboard.Adornee = nil
-                end
-            end
-        end
-    end
-    if state.espCount ~= visibleCount then
-        state.espCount = visibleCount
-        updateUI()
-    end
-    for plr in pairs(state.espObjects) do
-        if not plr or not plr.Parent then destroyEsp(plr) end
-    end
-end
-
-local function stopEspLoop()
-    if state.espConn then
-        state.espConn:Disconnect()
-        state.espConn = nil
-    end
-end
-
-local function startEspLoop()
-    stopEspLoop()
-    if not state.espFolder or not state.espFolder.Parent then
-        local folder = Instance.new("Folder")
-        folder.Name = "ESP_Folder"
-        folder.Parent = gui
-        state.espFolder = folder
-    end
-    clearEsp()
-    refreshEsp()
-    state.espConn = RunService.Heartbeat:Connect(refreshEsp)
-end
-
-local function setEsp(on)
-    on = not not on
-    if on == state.esp then return true end
-    state.esp = on
-    if on then
-        startEspLoop()
-    else
-        stopEspLoop()
-        clearEsp()
-    end
-    updateUI()
-    return true
-end
-
-local function toggleEsp()
-    return setEsp(not state.esp)
-end
+-- noclip ------------------------------------------------------------------
 
 local function stepNoclip()
-    if not state.noclip then return end
+    if not S.noclip then return end
     local char = getCharacter()
     if not char then return end
     for _, inst in ipairs(char:GetDescendants()) do
-        if inst:IsA("BasePart") and inst.CanCollide then
-            inst.CanCollide = false
+        if inst:IsA("BasePart") then
+            if S.noclipSnapshot[inst] == nil then
+                S.noclipSnapshot[inst] = inst.CanCollide
+            end
+            if inst.CanCollide then inst.CanCollide = false end
         end
     end
 end
 
-local function stopNoclip()
-    if state.noclipConn then
-        state.noclipConn:Disconnect()
-        state.noclipConn = nil
+local function restoreNoclip()
+    for part, collide in pairs(S.noclipSnapshot) do
+        if part.Parent and part.CanCollide ~= collide then
+            pcall(function() part.CanCollide = collide end)
+        end
     end
+    table.clear(S.noclipSnapshot)
+end
+
+local function stopNoclip()
+    if S.noclipConn then
+        S.noclipConn:Disconnect()
+        S.noclipConn = nil
+    end
+    if S.noclipAdded then
+        S.noclipAdded:Disconnect()
+        S.noclipAdded = nil
+    end
+    restoreNoclip()
+end
+
+local function startNoclip()
+    stepNoclip()
+    if S.noclipConn then return end
+    S.noclipConn = RunService.Heartbeat:Connect(stepNoclip)
     local char = getCharacter()
     if char then
-        for _, inst in ipairs(char:GetDescendants()) do
-            if inst:IsA("BasePart") then
-                inst.CanCollide = true
+        S.noclipAdded = char.DescendantAdded:Connect(function(inst)
+            if S.noclip and inst:IsA("BasePart") then
+                S.noclipSnapshot[inst] = inst.CanCollide
+                inst.CanCollide = false
             end
-        end
+        end)
     end
 end
 
 local function setNoclip(on)
     on = not not on
-    if on == state.noclip then return true end
-    state.noclip = on
+    if on == S.noclip then return true end
+    S.noclip = on
     if on then
-        stepNoclip()
-        state.noclipConn = RunService.Heartbeat:Connect(stepNoclip)
+        startNoclip()
     else
         stopNoclip()
     end
-    updateUI()
+    refreshUI()
     return true
 end
 
 local function toggleNoclip()
-    return setNoclip(not state.noclip)
+    return setNoclip(not S.noclip)
 end
 
-local function applyWalkSpeed(hum)
-    if not hum or not hum.Parent then return end
-    local target = tonumber(state.walkSpeedValue) or CONFIG.defaultWalkSpeed or 32
-    state.walkSpeedValue = target
-    -- ASSUMED: default humanoid WalkSpeed is 16 on most maps; we only cache once per enable.
-    if state.originalWalkSpeed == nil then
-        local cur = hum.WalkSpeed
-        if typeof(cur) == "number" and cur > 0 and math.abs(cur - target) > 0.01 then
-            state.originalWalkSpeed = cur
-        else
-            state.originalWalkSpeed = 16
-        end
+-- walk speed --------------------------------------------------------------
+
+local function applyWalkSpeed()
+    local humanoid = getHumanoid()
+    if not humanoid or not humanoid.Parent then return end
+    local target = tonumber(S.walkSpeedValue) or CONFIG.defaultWalkSpeed
+    if S.originalWalkSpeed == nil then
+        S.originalWalkSpeed = humanoid.WalkSpeed
     end
-    if math.abs((hum.WalkSpeed or 16) - target) > 0.01 then
-        hum.WalkSpeed = target
+    if math.abs((humanoid.WalkSpeed or 16) - target) > 0.01 then
+        humanoid.WalkSpeed = target
     end
 end
 
 local function stopSpeedLoop()
-    if state.speedConn then
-        state.speedConn:Disconnect()
-        state.speedConn = nil
+    if S.speedConn then
+        S.speedConn:Disconnect()
+        S.speedConn = nil
     end
-    local char = getCharacter()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and state.originalWalkSpeed ~= nil then
-        pcall(function() hum.WalkSpeed = state.originalWalkSpeed end)
+    local humanoid = getHumanoid()
+    if humanoid and S.originalWalkSpeed ~= nil then
+        pcall(function() humanoid.WalkSpeed = S.originalWalkSpeed end)
     end
-    state.originalWalkSpeed = nil
-end
-
-local function stepSpeed()
-    if not state.speedMode then return end
-    local char = getCharacter()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    applyWalkSpeed(hum)
+    S.originalWalkSpeed = nil
 end
 
 local function startSpeedLoop()
-    if state.speedConn then return end
-    stepSpeed()
-    state.speedConn = RunService.Heartbeat:Connect(stepSpeed)
+    if S.speedConn then return end
+    applyWalkSpeed()
+    S.speedConn = RunService.Heartbeat:Connect(function()
+        if not S.speedMode then return end
+        local now = os.clock()
+        if now - S.speedTick < 0.1 then return end
+        S.speedTick = now
+        applyWalkSpeed()
+    end)
 end
 
 local function setSpeedMode(on)
     on = not not on
-    if on == state.speedMode then return true end
-    state.speedMode = on
+    if on == S.speedMode then return true end
+    S.speedMode = on
     if on then
         startSpeedLoop()
     else
         stopSpeedLoop()
     end
-    if syncSpeedSlider then syncSpeedSlider() end
-    if updateUI then updateUI() end
+    refreshUI()
     return true
 end
 
 local function toggleSpeedMode()
-    return setSpeedMode(not state.speedMode)
+    return setSpeedMode(not S.speedMode)
 end
 
--- Real input (key, click, touch, mouse move) resets the idle clock; the keepalive only fires when truly idle.
-connect(UserInputService.InputBegan, function() state.lastInput = os.clock() end)
-connect(UserInputService.InputChanged, function()
-    state.lastInput = os.clock()
-end)
+local function setFlySpeed(value)
+    local v = math.clamp(math.floor((tonumber(value) or S.speed) + 0.5), CONFIG.minSpeed, CONFIG.maxSpeed)
+    S.speed = v
+    if UI then UI.setSlider(UI.sliders.fly, v) end
+    return v
+end
+
+local function setWalkSpeed(value)
+    local v = math.clamp(math.floor((tonumber(value) or S.walkSpeedValue) + 0.5), CONFIG.minWalkSpeed, CONFIG.maxWalkSpeed)
+    S.walkSpeedValue = v
+    if UI then UI.setSlider(UI.sliders.walk, v) end
+    if S.speedMode then applyWalkSpeed() end
+    return v
+end
+
+-- anti-AFK ----------------------------------------------------------------
+
+local function getVirtualUser()
+    local ok, vu = pcall(function() return game:GetService("VirtualUser") end)
+    if ok and vu then return vu end
+    return nil
+end
 
 local function stopAntiAfk()
-    if state.antiAfkConn then
-        state.antiAfkConn:Disconnect()
-        state.antiAfkConn = nil
-    end
-    if state.keepAliveConn then
-        state.keepAliveConn:Disconnect()
-        state.keepAliveConn = nil
+    if S.antiAfkConn then
+        S.antiAfkConn:Disconnect()
+        S.antiAfkConn = nil
     end
 end
 
 local function startAntiAfk()
-    if state.antiAfkConn then return end
-    local vu = nil
-    pcall(function()
-        vu = game:GetService("VirtualUser")
-    end)
-    if not vu then return end
-    state.lastInput = os.clock()
-    state.antiAfkConn = LocalPlayer.Idled:Connect(function()
-        if not state.antiAfk then return end
-        pcall(function()
-            vu:CaptureController()
-            vu:ClickButton2(Vector2.zero)
-        end)
-    end)
-    -- Keepalive only while the human is actually away (no input for CONFIG.afkIdleSeconds),
-    -- so it never fights real input and never touches telemetry/network state.
-    state.keepAliveConn = RunService.Heartbeat:Connect(function()
-        if not state.antiAfk then return end
-        local now = os.clock()
-        if now - state.lastInput < CONFIG.afkIdleSeconds then return end
-        if now - (state.lastKeepAlive or 0) < CONFIG.afkInterval then return end
-        state.lastKeepAlive = now
+    if S.antiAfkConn then return end
+    S.antiAfkConn = LocalPlayer.Idled:Connect(function()
+        if not S.antiAfk then return end
+        local vu = getVirtualUser()
+        if not vu then return end
         pcall(function()
             vu:CaptureController()
             vu:ClickButton2(Vector2.zero)
@@ -1207,532 +862,1302 @@ end
 
 local function setAntiAfk(on)
     on = not not on
-    if on == state.antiAfk then return true end
-    state.antiAfk = on
+    if on == S.antiAfk then return true end
+    S.antiAfk = on
     if on then
         startAntiAfk()
     else
         stopAntiAfk()
     end
-    if updateUI then updateUI() end
+    refreshUI()
     return true
 end
 
 local function toggleAntiAfk()
-    return setAntiAfk(not state.antiAfk)
+    return setAntiAfk(not S.antiAfk)
 end
 
-local function getGuiParent()
-    local ok, hidden = pcall(function()
-        if typeof(gethui) ~= "function" then return nil end
-        return gethui()
-    end)
-    if ok and typeof(hidden) == "Instance" then
-        return hidden
-    end
-    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if pg then return pg end
-    pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if pg then return pg end
-    -- Bounded wait: never hang the whole script if PlayerGui is delayed.
-    local waited = LocalPlayer:WaitForChild("PlayerGui", 5)
-    if typeof(waited) == "Instance" then return waited end
-    -- Last resort: CoreGui is readable in some executors; parenting may fail.
-    local cg = nil
-    pcall(function() cg = game:GetService("CoreGui") end)
-    return cg or LocalPlayer
+-- ESP ---------------------------------------------------------------------
+
+local function espColor(plr)
+    local ok, color = pcall(function() return plr.TeamColor.Color end)
+    if ok and color then return color end
+    return FEATURE_COLOR.esp
 end
 
-local function new(className, props, parent)
-    local inst = Instance.new(className)
-    for prop, value in pairs(props) do
-        inst[prop] = value
-    end
-    inst.Parent = parent
-    return inst
+local function destroyEsp(plr)
+    local obj = S.espObjects[plr]
+    if not obj then return end
+    S.espObjects[plr] = nil
+    if obj.highlight then pcall(function() obj.highlight:Destroy() end) end
+    if obj.billboard then pcall(function() obj.billboard:Destroy() end) end
 end
 
-gui = Instance.new("ScreenGui")
-gui.Name = CONFIG.guiName
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-pcall(function()
-    if syn and syn.protect_gui then
-        syn.protect_gui(gui)
-    elseif typeof(protect_gui) == "function" then
-        protect_gui(gui)
+local function clearEsp()
+    for plr in pairs(S.espObjects) do
+        destroyEsp(plr)
     end
-end)
-gui.Enabled = true
-gui.Parent = getGuiParent()
+    S.espCount = 0
+end
 
-local main = new("Frame", {
-    Name = "Main",
-    Size = UDim2.fromOffset(220, 292),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    BackgroundColor3 = Color3.fromRGB(16, 18, 22),
-    BackgroundTransparency = 0.12,
-    BorderSizePixel = 0,
-    Active = true,
-}, gui)
-new("UICorner", { CornerRadius = UDim.new(0, 12) }, main)
-local mainStroke = new("UIStroke", { Color = Color3.fromRGB(255,255,255), Thickness = 1, Transparency = 0.90 }, main)
+local function createEsp(plr)
+    local folder = S.espFolder
+    if not folder or not folder.Parent then return nil end
+    local existing = S.espObjects[plr]
+    if existing and existing.highlight and existing.highlight.Parent
+        and existing.billboard and existing.billboard.Parent then
+        return existing
+    end
+    if existing then destroyEsp(plr) end
 
-local title = new("TextLabel", {
-    Name = "Title",
-    Size = UDim2.new(1, -60, 0, 16),
-    Position = UDim2.fromOffset(14, 12),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 13,
-    Text = "LXC",
-    TextColor3 = Color3.fromRGB(240, 244, 250),
-    TextXAlignment = Enum.TextXAlignment.Left,
-    ZIndex = 2,
-}, main)
+    local color = espColor(plr)
 
-local sub = new("TextLabel", {
-    Name = "Sub",
-    Size = UDim2.new(1, -60, 0, 12),
-    Position = UDim2.fromOffset(14, 28),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 9,
-    Text = "fly ui",
-    TextColor3 = Color3.fromRGB(112, 120, 134),
-    TextXAlignment = Enum.TextXAlignment.Left,
-    ZIndex = 2,
-}, main)
+    local highlight = new("Highlight", {
+        Name = "ESP_" .. plr.Name,
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+        FillColor = color,
+        FillTransparency = 0.62,
+        OutlineColor = Color3.fromRGB(255, 255, 255),
+        OutlineTransparency = 0,
+        Enabled = false,
+    }, folder)
 
-local brandLabel = new("TextButton", {
-    Name = "Brand",
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -38, 0, 10),
-    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-    BackgroundTransparency = 0.94,
-    AutoButtonColor = false,
-    Text = "?",
-    Font = Enum.Font.GothamBold,
-    TextSize = 14,
-    TextColor3 = Color3.fromRGB(175, 182, 194),
-    ZIndex = 4,
-}, main)
-new("UICorner", { CornerRadius = UDim.new(0, 8) }, brandLabel)
+    local billboard = new("BillboardGui", {
+        Name = "ESP_" .. plr.Name,
+        Size = UDim2.fromOffset(210, 58),
+        StudsOffset = Vector3.new(0, 3.6, 0),
+        AlwaysOnTop = true,
+        MaxDistance = CONFIG.espMaxDistance,
+        LightInfluence = 0,
+        Enabled = false,
+    }, folder)
 
-local handle = new("TextButton", {
-    Name = "DragHandle",
-    Size = UDim2.new(1, -50, 0, 42),
-    BackgroundTransparency = 1,
-    Text = "",
-    AutoButtonColor = false,
-    ZIndex = 3,
-}, main)
-
-local function makeBtn(name, label, y)
-    local b = new("TextButton", {
-        Name = name,
-        Size = UDim2.new(1, -24, 0, 24),
-        Position = UDim2.fromOffset(12, y),
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        BackgroundTransparency = 0.96,
+    local card = new("Frame", {
+        Name = "Card",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = THEME.bg,
+        BackgroundTransparency = 0.12,
         BorderSizePixel = 0,
-        AutoButtonColor = false,
-        Active = true,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 11,
-        Text = "  " .. label,
-        TextColor3 = Color3.fromRGB(165, 173, 186),
+    }, billboard)
+    corner(card, 8)
+    local stroke = new("UIStroke", {
+        Color = color,
+        Transparency = 0.28,
+        Thickness = 1,
+    }, card)
+
+    new("Frame", {
+        Name = "Accent",
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 8),
+        Size = UDim2.new(0, 3, 1, -16),
+    }, card)
+    corner(card.Accent, 2)
+
+    new("TextLabel", {
+        Name = "Name",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(10, 5),
+        Size = UDim2.new(1, -18, 0, 16),
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = THEME.text,
+        TextStrokeTransparency = 0.8,
         TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 2,
-    }, main)
-    new("UICorner", { CornerRadius = UDim.new(0, 7) }, b)
-    local dot = new("Frame", {
-        Name = "Dot",
-        Size = UDim2.fromOffset(6, 6),
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -10, 0.5, 0),
-        BackgroundColor3 = Color3.fromRGB(88, 94, 106),
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Text = plr.Name,
+    }, card)
+
+    local infoLabel = new("TextLabel", {
+        Name = "Info",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(10, 21),
+        Size = UDim2.new(1, -18, 0, 13),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
+        TextColor3 = THEME.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "HP --  |  -- studs",
+    }, card)
+
+    local barBg = new("Frame", {
+        Name = "BarBackground",
+        Size = UDim2.new(1, -20, 0, 6),
+        Position = UDim2.fromOffset(10, 40),
+        BackgroundColor3 = Color3.fromRGB(38, 42, 50),
         BorderSizePixel = 0,
-        ZIndex = 3,
-    }, b)
-    new("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
-    return b, dot
+    }, card)
+    corner(barBg, 3)
+
+    local barFill = new("Frame", {
+        Name = "BarFill",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = THEME.ok,
+        BorderSizePixel = 0,
+    }, barBg)
+    corner(barFill, 3)
+
+    local obj = {
+        highlight = highlight,
+        billboard = billboard,
+        nameLabel = card.Name,
+        barFill = barFill,
+        infoLabel = infoLabel,
+        stroke = stroke,
+        color = color,
+    }
+    S.espObjects[plr] = obj
+    return obj
 end
 
-local button, dotFly = makeBtn("Toggle", "Fly", 50)
-local invisButton, dotInvis = makeBtn("InvisToggle", "Invisible", 78)
-local godButton, dotGod = makeBtn("GodToggle", "God mode", 106)
-local espButton, dotEsp = makeBtn("EspToggle", "ESP", 134)
-local noclipButton, dotNoclip = makeBtn("NoclipToggle", "Noclip", 162)
-local speedModeButton, dotSpeed = makeBtn("SpeedModeToggle", "Speed mode", 190)
-local antiAfkButton, dotAfk = makeBtn("AntiAfkToggle", "Anti-AFK", 218)
+local function refreshEsp()
+    if not S.esp then return end
+    local now = os.clock()
+    if now - S.espTick < CONFIG.espRefresh then return end
+    S.espTick = now
 
-local hint = new("TextLabel", {
-    Name = "Hint", Size = UDim2.new(0,0,0,0), Position = UDim2.fromOffset(0,0),
-    BackgroundTransparency = 1, Text = "", Visible = false,
-}, main)
+    local _, myRoot = getParts()
+    local visibleCount = 0
+    table.clear(S.nearby)
 
-local speedLabel = new("TextLabel", {
-    Name = "SpeedLabel",
-    Size = UDim2.new(1, -24, 0, 12),
-    Position = UDim2.fromOffset(14, 248),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 9,
-    TextColor3 = Color3.fromRGB(135, 143, 156),
-    TextXAlignment = Enum.TextXAlignment.Left,
-    Text = "fly 60",
-    ZIndex = 2,
-}, main)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local obj = createEsp(plr)
+            if obj then
+                local dist = (myRoot and root) and (root.Position - myRoot.Position).Magnitude or math.huge
+                local visible = root ~= nil and humanoid ~= nil and humanoid.Health > 0
+                    and dist <= CONFIG.espMaxDistance
+                obj.highlight.Enabled = visible
+                obj.billboard.Enabled = visible
+                if visible then
+                    visibleCount += 1
+                    obj.highlight.Adornee = char
+                    obj.billboard.Adornee = root
+                    local alert = S.invisible and myRoot ~= nil and dist <= CONFIG.proximityRadius
+                    if alert then
+                        S.nearby[plr] = true
+                        obj.stroke.Color = THEME.error
+                    else
+                        obj.stroke.Color = obj.color
+                    end
+                    local ratio = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+                    obj.barFill.Size = UDim2.fromScale(ratio, 1)
+                    obj.barFill.BackgroundColor3 = Color3.fromRGB(
+                        math.floor(255 * (1 - ratio)),
+                        math.floor(70 + 150 * ratio),
+                        math.floor(90 + 40 * ratio)
+                    )
+                    obj.infoLabel.Text = string.format(
+                        "%d / %d  |  %d studs",
+                        math.floor(humanoid.Health + 0.5),
+                        math.floor(humanoid.MaxHealth + 0.5),
+                        math.floor(dist + 0.5)
+                    )
+                else
+                    obj.highlight.Adornee = nil
+                    obj.billboard.Adornee = nil
+                end
+            end
+        end
+    end
+    if S.espCount ~= visibleCount then
+        S.espCount = visibleCount
+        refreshUI()
+    end
+    for plr in pairs(S.espObjects) do
+        if not plr or not plr.Parent then destroyEsp(plr) end
+    end
+end
 
-local track = new("Frame", {
-    Name = "Track",
-    Size = UDim2.new(1, -28, 0, 4),
-    Position = UDim2.fromOffset(14, 264),
-    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-    BackgroundTransparency = 0.90,
-    BorderSizePixel = 0,
-}, main)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+local function stopEspLoop()
+    if S.espConn then
+        S.espConn:Disconnect()
+        S.espConn = nil
+    end
+end
 
-local fill = new("Frame", {
-    Name = "Fill",
-    Size = UDim2.fromScale(0, 1),
-    BackgroundColor3 = CONFIG.accent,
-    BorderSizePixel = 0,
-}, track)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+local function startEspLoop()
+    stopEspLoop()
+    if not S.espFolder or not S.espFolder.Parent then
+        S.espFolder = new("Folder", { Name = "ESP_Folder" }, gui)
+    end
+    clearEsp()
+    refreshEsp()
+    S.espConn = RunService.Heartbeat:Connect(refreshEsp)
+end
 
-local knob = new("Frame", {
-    Name = "Knob",
-    Size = UDim2.fromOffset(10, 10),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.new(0, 0, 0.5, 0),
-    BackgroundColor3 = Color3.fromRGB(240, 244, 250),
-    BorderSizePixel = 0,
-    ZIndex = 2,
-}, track)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
-
-local hit = new("TextButton", {
-    Name = "SliderHit",
-    Size = UDim2.new(1, 0, 1, 14),
-    Position = UDim2.fromOffset(0, -7),
-    BackgroundTransparency = 1,
-    Text = "",
-    AutoButtonColor = false,
-    ZIndex = 3,
-}, track)
-
-local statusLabel = new("TextLabel", {
-    Name = "Status",
-    Size = UDim2.new(1, -28, 0, 12),
-    Position = UDim2.fromOffset(14, 274),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 9,
-    TextColor3 = Color3.fromRGB(100, 108, 122),
-    TextXAlignment = Enum.TextXAlignment.Left,
-    Text = "idle",
-    ZIndex = 2,
-}, main)
-
-local ui = {
-    main = main,
-    title = title,
-    brand = brandLabel,
-    button = button,
-    invisButton = invisButton,
-    godButton = godButton,
-    espButton = espButton,
-    noclipButton = noclipButton,
-    speedModeButton = speedModeButton,
-    antiAfkButton = antiAfkButton,
-    track = track,
-    fill = fill,
-    knob = knob,
-    speedLabel = speedLabel,
-    statusLabel = statusLabel,
-    rows = {
-        { btn = button, dot = dotFly, label = "Fly" },
-        { btn = invisButton, dot = dotInvis, label = "Invisible" },
-        { btn = godButton, dot = dotGod, label = "God mode" },
-        { btn = espButton, dot = dotEsp, label = "ESP" },
-        { btn = noclipButton, dot = dotNoclip, label = "Noclip" },
-        { btn = speedModeButton, dot = dotSpeed, label = "Speed mode" },
-        { btn = antiAfkButton, dot = dotAfk, label = "Anti-AFK" },
-    },
-}
-
-local expandedSize = UDim2.fromOffset(220, 292)
-local expandOnly = { sub, button, invisButton, godButton, espButton, noclipButton,
-    speedModeButton, antiAfkButton, hint, speedLabel, track, statusLabel }
-
-local function setCollapsed(on)
+local function setEsp(on)
     on = not not on
-    if on == state.collapsed then return true end
-    state.collapsed = on
-    for _, inst in ipairs(expandOnly) do
-        inst.Visible = not on
-    end
-    title.Visible = not on
+    if on == S.esp then return true end
+    S.esp = on
     if on then
-        main.Size = UDim2.fromOffset(72, 30)
-        main.BackgroundTransparency = 0.2
-        brandLabel.Size = UDim2.new(1, -10, 1, -8)
-        brandLabel.Position = UDim2.fromOffset(5, 4)
-        brandLabel.Text = "LXC"
-        brandLabel.TextSize = 11
-        brandLabel.TextXAlignment = Enum.TextXAlignment.Center
-        brandLabel.TextColor3 = CONFIG.accent
-        brandLabel.BackgroundTransparency = 1
+        startEspLoop()
     else
-        main.Size = expandedSize
-        main.BackgroundTransparency = 0.12
-        brandLabel.Size = UDim2.fromOffset(26, 26)
-        brandLabel.Position = UDim2.new(1, -38, 0, 10)
-        brandLabel.Text = "?"
-        brandLabel.TextSize = 14
-        brandLabel.TextXAlignment = Enum.TextXAlignment.Center
-        brandLabel.TextColor3 = Color3.fromRGB(175, 182, 194)
-        brandLabel.BackgroundTransparency = 0.94
-        if updateUI then updateUI() end
+        stopEspLoop()
+        clearEsp()
+        table.clear(S.nearby)
     end
+    refreshUI()
     return true
 end
 
-brandLabel.Activated:Connect(function()
-    local ok, err = pcall(setCollapsed, not state.collapsed)
-    if not ok then warn("[FlyUI] MINIMIZE failed: " .. tostring(err)) end
-end)
+local function toggleEsp()
+    return setEsp(not S.esp)
+end
 
-updateUI = function()
-    if not gui or not ui then return end
-    local function row(entry, isOn, extra)
-        entry.btn.Text = "  " .. entry.label .. (extra and ("  ?  " .. extra) or "")
-        if isOn then
-            entry.btn.BackgroundColor3 = CONFIG.accent
-            entry.btn.BackgroundTransparency = 0.84
-            entry.btn.TextColor3 = Color3.fromRGB(242, 246, 252)
-            entry.dot.BackgroundColor3 = CONFIG.accent
+-- settings ----------------------------------------------------------------
+
+local function saveSettings()
+    if typeof(writefile) ~= "function" then return false, "writefile unavailable" end
+    local payload = {
+        speed = S.speed,
+        walkSpeedValue = S.walkSpeedValue,
+        invisible = S.invisible,
+        god = S.god,
+        esp = S.esp,
+        noclip = S.noclip,
+        speedMode = S.speedMode,
+        antiAfk = S.antiAfk,
+        collapsed = S.collapsed,
+    }
+    local ok, encoded = pcall(function()
+        return game:GetService("HttpService"):JSONEncode(payload)
+    end)
+    if not ok then return false, "encode failed" end
+    local wrote, err = pcall(writefile, CONFIG.settingsFile, encoded)
+    if not wrote then return false, tostring(err) end
+    return true
+end
+
+local function loadSettings()
+    if typeof(isfile) ~= "function" or typeof(readfile) ~= "function" then return false end
+    if not isfile(CONFIG.settingsFile) then return false end
+    local ok, raw = pcall(readfile, CONFIG.settingsFile)
+    if not ok or type(raw) ~= "string" or #raw == 0 then return false end
+    local decoded
+    pcall(function() decoded = game:GetService("HttpService"):JSONDecode(raw) end)
+    if type(decoded) ~= "table" then return false end
+    if type(decoded.walkSpeedValue) == "number" then setWalkSpeed(decoded.walkSpeedValue) end
+    if type(decoded.speed) == "number" then setFlySpeed(decoded.speed) end
+    pcall(function()
+        if decoded.speedMode then setSpeedMode(true) end
+        if decoded.antiAfk then setAntiAfk(true) end
+        if decoded.noclip then setNoclip(true) end
+        if decoded.esp then setEsp(true) end
+        if decoded.invisible then setInvisible(true) end
+        if decoded.god then setGodMode(true) end
+    end)
+    if type(decoded.collapsed) == "boolean" then setCollapsed(decoded.collapsed) end
+    refreshUI()
+    return true
+end
+
+local function saveFromUI()
+    local ok, err = saveSettings()
+    if ok then
+        notify("Settings saved", "ok")
+        UI.status("saved to " .. CONFIG.settingsFile, "ok")
+    else
+        notify("Save failed: " .. tostring(err), "error")
+    end
+end
+
+local function loadFromUI()
+    if loadSettings() then
+        notify("Settings loaded", "ok")
+    else
+        notify("No saved settings", "warn")
+    end
+end
+
+local function allOff()
+    stopFly()
+    stopEspLoop()
+    clearEsp()
+    table.clear(S.nearby)
+    setInvisible(false)
+    setGodMode(false)
+    setNoclip(false)
+    setSpeedMode(false)
+    setAntiAfk(false)
+    setCollapsed(false)
+    refreshUI()
+end
+
+-- 5. UI MODULE ------------------------------------------------------------
+
+local function makeCard(parent, height)
+    local card = new("Frame", {
+        Size = UDim2.new(1, 0, 0, height),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.3,
+        BorderSizePixel = 0,
+    }, parent)
+    corner(card, 10)
+    new("UIStroke", {
+        Color = THEME.stroke,
+        Thickness = 1,
+        Transparency = 0.4,
+    }, card)
+    return card
+end
+
+local function hoverButton(button, base, hover)
+    button.MouseEnter:Connect(function()
+        if button:GetAttribute("on") then return end
+        TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = hover }):Play()
+    end)
+    button.MouseLeave:Connect(function()
+        if button:GetAttribute("on") then return end
+        TweenService:Create(button, TweenInfo.new(0.12), { BackgroundColor3 = base }):Play()
+    end)
+end
+
+local function makeToggle(parent, def)
+    local button = new("TextButton", {
+        Name = def.id,
+        Size = UDim2.new(1, 0, 0, 36),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.3,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
+        Active = true,
+    }, parent)
+    corner(button, 10)
+    new("UIStroke", { Color = THEME.stroke, Thickness = 1, Transparency = 0.4 }, button)
+
+    local dot = new("Frame", {
+        Name = "Dot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.fromOffset(12, 15),
+        BackgroundColor3 = FEATURE_COLOR[def.id] or THEME.accent,
+        BorderSizePixel = 0,
+    }, button)
+    corner(dot, 3)
+
+    new("TextLabel", {
+        Name = "Label",
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 26, 0, 0),
+        Size = UDim2.new(1, -120, 1, 0),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextColor3 = THEME.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = def.label,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }, button)
+
+    local chip = new("TextLabel", {
+        Name = "Key",
+        BackgroundColor3 = Color3.fromRGB(29, 32, 41),
+        BackgroundTransparency = 0.15,
+        Position = UDim2.new(1, -80, 0, 10),
+        Size = UDim2.fromOffset(26, 16),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 9,
+        TextColor3 = THEME.muted,
+        Text = def.hint or "",
+    }, button)
+    corner(chip, 5)
+
+    local switch = new("Frame", {
+        Name = "Switch",
+        Size = UDim2.fromOffset(34, 18),
+        Position = UDim2.new(1, -46, 0, 9),
+        BackgroundColor3 = THEME.switchOff,
+        BorderSizePixel = 0,
+    }, button)
+    new("UICorner", { CornerRadius = UDim.new(1, 0) }, switch)
+    local knob = new("Frame", {
+        Name = "Knob",
+        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromOffset(2, 2),
+        BackgroundColor3 = THEME.text,
+        BorderSizePixel = 0,
+    }, switch)
+    new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+
+    local row = {
+        id = def.id,
+        button = button,
+        label = button.Label,
+        dot = dot,
+        switch = switch,
+        knob = knob,
+        chip = chip,
+        get = def.get,
+    }
+
+    button.Activated:Connect(function()
+        safeCall(def.label, def.run)
+    end)
+
+    button:SetAttribute("on", false)
+    hoverButton(button, THEME.panel, THEME.panelHover)
+    return row
+end
+
+local function makeAction(parent, def)
+    local button = new("TextButton", {
+        Name = def.id,
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.3,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
+        Active = true,
+    }, parent)
+    corner(button, 10)
+    new("UIStroke", { Color = THEME.stroke, Thickness = 1, Transparency = 0.4 }, button)
+
+    new("Frame", {
+        Name = "Dot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.fromOffset(12, 14),
+        BackgroundColor3 = def.color or THEME.dim,
+        BorderSizePixel = 0,
+    }, button)
+    corner(button.Dot, 3)
+
+    new("TextLabel", {
+        Name = "Label",
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 26, 0, 0),
+        Size = UDim2.new(1, -86, 1, 0),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextColor3 = THEME.text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = def.label,
+    }, button)
+
+    new("TextLabel", {
+        Name = "Key",
+        BackgroundColor3 = Color3.fromRGB(29, 32, 41),
+        BackgroundTransparency = 0.15,
+        Position = UDim2.new(1, -44, 0, 9),
+        Size = UDim2.fromOffset(26, 16),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 9,
+        TextColor3 = THEME.muted,
+        Text = def.hint or "",
+    }, button)
+    corner(button.Key, 5)
+
+    button.Activated:Connect(function()
+        safeCall(def.label, def.run)
+    end)
+    hoverButton(button, THEME.panel, THEME.panelHover)
+    return button
+end
+
+local function sliderAlpha(def, value)
+    local raw = (value - def.min) / math.max(1, def.max - def.min)
+    -- Quadratic: a linear track puts the 60 studs default at 1% of 5000 and
+    -- makes low speeds untouchable. sqrt gives 60 about 10% of the track.
+    return math.sqrt(math.clamp(raw, 0, 1))
+end
+
+local function renderSlider(def, value)
+    local alpha = sliderAlpha(def, value)
+    def.parts.fill.Size = UDim2.fromScale(alpha, 1)
+    def.parts.knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+    def.parts.value.Text = tostring(math.floor(value + 0.5))
+end
+
+local function makeSlider(parent, def)
+    local card = makeCard(parent, 44)
+
+    new("TextLabel", {
+        Name = "Label",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(12, 8),
+        Size = UDim2.new(1, -90, 0, 14),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = THEME.text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = def.label,
+    }, card)
+
+    local value = new("TextLabel", {
+        Name = "Value",
+        BackgroundTransparency = 1,
+        Position = UDim2.new(1, -64, 0, 8),
+        Size = UDim2.fromOffset(52, 14),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = THEME.accent,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Text = tostring(def.value),
+    }, card)
+
+    local track = new("Frame", {
+        Name = "Track",
+        Size = UDim2.new(1, -24, 0, 4),
+        Position = UDim2.fromOffset(12, 30),
+        BackgroundColor3 = THEME.switchOff,
+        BorderSizePixel = 0,
+    }, card)
+    corner(track, 2)
+
+    local fill = new("Frame", {
+        Name = "Fill",
+        Size = UDim2.fromScale(0, 1),
+        BackgroundColor3 = THEME.accent,
+        BorderSizePixel = 0,
+    }, track)
+    corner(fill, 2)
+
+    local knob = new("Frame", {
+        Name = "Knob",
+        Size = UDim2.fromOffset(10, 10),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        BackgroundColor3 = THEME.text,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, track)
+    new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+
+    local hit = new("TextButton", {
+        Name = "Hit",
+        Size = UDim2.new(1, 0, 0, 24),
+        Position = UDim2.fromOffset(0, 17),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 4,
+    }, card)
+
+    def.parts = { track = track, fill = fill, knob = knob, value = value }
+    def.card = card
+    def.row = hit
+
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            UI.activeSlider = def
+            UI.applySlider(input.Position.X)
+        end
+    end)
+
+    renderSlider(def, def.value)
+    return def
+end
+
+local EXPANDED_SIZE = UDim2.fromOffset(340, 480)
+local COLLAPSED_SIZE = UDim2.fromOffset(200, 46)
+
+UI = (function()
+    local api = {
+        rows = {},
+        sliders = {},
+        controls = {},
+        byId = {},
+        activeSlider = nil,
+    }
+
+    gui = Instance.new("ScreenGui")
+    gui.Name = CONFIG.guiName
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 999
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Enabled = true
+    pcall(function()
+        if typeof(protect_gui) == "function" then
+            protect_gui(gui)
+        elseif syn and typeof(syn.protect_gui) == "function" then
+            syn.protect_gui(gui)
+        end
+    end)
+    gui.Parent = (typeof(gethui) == "function" and gethui())
+        or LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        or LocalPlayer:WaitForChild("PlayerGui", 5)
+
+    local main = new("Frame", {
+        Name = "Main",
+        Size = EXPANDED_SIZE,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundColor3 = THEME.bg,
+        BackgroundTransparency = 0.06,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Active = true,
+    }, gui)
+    corner(main, 14)
+    local mainStroke = new("UIStroke", {
+        Color = THEME.stroke,
+        Thickness = 1,
+        Transparency = 0.15,
+    }, main)
+
+    local header = new("Frame", {
+        Name = "Header",
+        Size = UDim2.new(1, 0, 0, 46),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.15,
+        BorderSizePixel = 0,
+        ZIndex = 2,
+    }, main)
+
+    local drag = new("TextButton", {
+        Name = "Drag",
+        Size = UDim2.new(1, -76, 0, 46),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 3,
+    }, header)
+
+    new("Frame", {
+        Name = "Brand",
+        Size = UDim2.fromOffset(8, 8),
+        Position = UDim2.fromOffset(16, 14),
+        BackgroundColor3 = THEME.accent,
+        BorderSizePixel = 0,
+        ZIndex = 4,
+    }, header)
+    corner(header.Brand, 4)
+
+    local title = new("TextLabel", {
+        Name = "Title",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(30, 8),
+        Size = UDim2.new(1, -120, 0, 17),
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = THEME.text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "FlyUI",
+        ZIndex = 4,
+    }, header)
+
+    new("TextLabel", {
+        Name = "Subtitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(30, 26),
+        Size = UDim2.new(1, -120, 0, 12),
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = THEME.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "v" .. CONFIG.version .. "  |  fly / invis / god / esp",
+        ZIndex = 4,
+    }, header)
+
+    local minButton = new("TextButton", {
+        Name = "Minimise",
+        Size = UDim2.fromOffset(26, 26),
+        Position = UDim2.new(1, -64, 0, 10),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0.96,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = THEME.muted,
+        Text = "-",
+        ZIndex = 5,
+    }, header)
+    corner(minButton, 6)
+
+    local closeButton = new("TextButton", {
+        Name = "Close",
+        Size = UDim2.fromOffset(26, 26),
+        Position = UDim2.new(1, -34, 0, 10),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0.96,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextColor3 = THEME.muted,
+        Text = "x",
+        ZIndex = 5,
+    }, header)
+    corner(closeButton, 6)
+
+    new("Frame", {
+        Name = "Divider",
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = UDim2.new(0, 0, 1, -1),
+        BackgroundColor3 = THEME.stroke,
+        BackgroundTransparency = 0.4,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, header)
+
+    local body = new("Frame", {
+        Name = "Body",
+        Size = UDim2.new(1, 0, 1, -46),
+        Position = UDim2.fromOffset(0, 46),
+        BackgroundTransparency = 1,
+        ZIndex = 2,
+    }, main)
+
+    local tabRail = new("Frame", {
+        Name = "Tabs",
+        Size = UDim2.new(1, -24, 0, 28),
+        Position = UDim2.fromOffset(12, 8),
+        BackgroundTransparency = 1,
+    }, body)
+
+    local function makeTab(index, text, x)
+        local button = new("TextButton", {
+            Name = "Tab" .. index,
+            Size = UDim2.fromOffset(154, 28),
+            Position = UDim2.fromOffset(x, 0),
+            BackgroundColor3 = THEME.panel,
+            BackgroundTransparency = 0.3,
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = THEME.muted,
+            Text = text,
+        }, tabRail)
+        corner(button, 8)
+        button.Activated:Connect(function() api.setTab(index) end)
+        return button
+    end
+
+    local tabs = {
+        makeTab(1, "Movement", 0),
+        makeTab(2, "Player", 162),
+    }
+
+    local search = new("TextBox", {
+        Name = "Search",
+        Size = UDim2.new(1, -24, 0, 28),
+        Position = UDim2.fromOffset(12, 44),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.3,
+        BorderSizePixel = 0,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextColor3 = THEME.text,
+        PlaceholderText = "Search controls",
+        PlaceholderColor3 = THEME.dim,
+        Text = "",
+        ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, body)
+    corner(search, 8)
+    new("UIStroke", { Color = THEME.stroke, Thickness = 1, Transparency = 0.4 }, search)
+
+    local content = new("ScrollingFrame", {
+        Name = "Content",
+        Size = UDim2.new(1, 0, 1, -126),
+        Position = UDim2.fromOffset(0, 80),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = THEME.stroke,
+        ScrollBarImageTransparency = 0,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        ClipsDescendants = true,
+    }, body)
+    new("UIPadding", {
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 12),
+        PaddingTop = UDim.new(0, 2),
+        PaddingBottom = UDim.new(0, 8),
+    }, content)
+    new("UIListLayout", {
+        Padding = UDim.new(0, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        FillDirection = Enum.FillDirection.Vertical,
+    }, content)
+
+    local footer = new("Frame", {
+        Name = "Footer",
+        Size = UDim2.new(1, 0, 0, 46),
+        Position = UDim2.new(0, 0, 1, -46),
+        BackgroundColor3 = THEME.panel,
+        BackgroundTransparency = 0.5,
+        BorderSizePixel = 0,
+    }, body)
+    new("Frame", {
+        Name = "Divider",
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = THEME.stroke,
+        BackgroundTransparency = 0.5,
+        BorderSizePixel = 0,
+    }, footer)
+
+    local statusDot = new("Frame", {
+        Name = "StatusDot",
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.fromOffset(14, 20),
+        BackgroundColor3 = THEME.dim,
+        BorderSizePixel = 0,
+    }, footer)
+    corner(statusDot, 3)
+
+    local statusLabel = new("TextLabel", {
+        Name = "Status",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(26, 0),
+        Size = UDim2.new(1, -38, 1, 0),
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = THEME.muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "idle  |  M minimise",
+    }, footer)
+
+    -- UIScale keeps the panel usable on 720p without a second layout.
+    local scale = new("UIScale", { Scale = 1 }, main)
+    local function updateScale()
+        local vp = viewport()
+        scale.Scale = math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.8, 1.15)
+    end
+    updateScale()
+
+    local mobile = new("TextButton", {
+        Name = "MobileToggle",
+        Size = UDim2.fromOffset(44, 44),
+        Position = UDim2.fromOffset(12, 44),
+        BackgroundColor3 = THEME.accent,
+        BackgroundTransparency = 0.05,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Text = "F",
+        Visible = UserInputService.TouchEnabled,
+        ZIndex = 20,
+    }, gui)
+    corner(mobile, 12)
+    mobile.Activated:Connect(function()
+        S.panelOpen = not S.panelOpen
+        main.Visible = S.panelOpen
+    end)
+
+    api.main = main
+    api.body = body
+    api.header = header
+    api.title = title
+    api.search = search
+    api.content = content
+    api.footer = footer
+    api.tabs = tabs
+    api.minButton = minButton
+    api.closeButton = closeButton
+    api.mobile = mobile
+    api.scale = scale
+    api.activeTab = 1
+
+    -- Controls -------------------------------------------------------------
+
+    local CONTROLS = {
+        { kind = "section", tab = 1, section = "FLIGHT", label = "FLIGHT" },
+        { kind = "toggle", tab = 1, section = "FLIGHT", id = "fly", label = "Fly", hint = "F",
+          get = function() return S.flying end, run = toggleFly },
+        { kind = "slider", tab = 1, section = "FLIGHT", id = "fly", label = "Fly speed",
+          key = "speed", min = CONFIG.minSpeed, max = CONFIG.maxSpeed, value = S.speed },
+        { kind = "section", tab = 1, section = "MOVEMENT", label = "MOVEMENT" },
+        { kind = "toggle", tab = 1, section = "MOVEMENT", id = "speed", label = "Speed mode", hint = "H",
+          get = function() return S.speedMode end, run = toggleSpeedMode },
+        { kind = "slider", tab = 1, section = "MOVEMENT", id = "walk", label = "Walk speed",
+          key = "walkSpeedValue", min = CONFIG.minWalkSpeed, max = CONFIG.maxWalkSpeed, value = S.walkSpeedValue },
+        { kind = "toggle", tab = 1, section = "MOVEMENT", id = "noclip", label = "Noclip", hint = "N",
+          get = function() return S.noclip end, run = toggleNoclip },
+        { kind = "toggle", tab = 1, section = "MOVEMENT", id = "afk", label = "Anti-AFK", hint = "B",
+          get = function() return S.antiAfk end, run = toggleAntiAfk },
+
+        { kind = "section", tab = 2, section = "VISUALS", label = "VISUALS" },
+        { kind = "toggle", tab = 2, section = "VISUALS", id = "invis", label = "Invisible", hint = "I",
+          get = function() return S.invisible end, run = toggleInvisible },
+        { kind = "toggle", tab = 2, section = "VISUALS", id = "god", label = "God mode", hint = "G",
+          get = function() return S.god end, run = toggleGodMode },
+        { kind = "toggle", tab = 2, section = "VISUALS", id = "esp", label = "ESP", hint = "V",
+          get = function() return S.esp end, run = toggleEsp },
+
+        { kind = "section", tab = 2, section = "SESSION", label = "SESSION" },
+        { kind = "action", tab = 2, section = "SESSION", id = "save", label = "Save settings", hint = "P",
+          run = saveFromUI },
+        { kind = "action", tab = 2, section = "SESSION", id = "load", label = "Load settings", hint = "L",
+          run = loadFromUI },
+        { kind = "action", tab = 2, section = "SESSION", id = "unload", label = "Unload FlyUI",
+          color = THEME.error, run = function() destroy() end },
+    }
+
+    local sectionFrames = {}
+    local order = 0
+
+    for _, def in ipairs(CONTROLS) do
+        order += 1
+        def.order = order
+        if def.kind == "section" then
+            local label = new("TextLabel", {
+                Name = def.section,
+                Size = UDim2.new(1, 0, 0, 16),
+                BackgroundTransparency = 1,
+                Font = Enum.Font.GothamBold,
+                TextSize = 9,
+                TextColor3 = THEME.dim,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Text = def.label,
+                LayoutOrder = order,
+            }, content)
+            def.frame = label
+            sectionFrames[def.section] = label
+        elseif def.kind == "toggle" then
+            local row = makeToggle(content, def)
+            row.button.LayoutOrder = order
+            def.frame = row.button
+            def.row = row
+            api.rows[#api.rows + 1] = row
+            api.byId[def.id] = def
+        elseif def.kind == "slider" then
+            local slider = makeSlider(content, def)
+            slider.card.LayoutOrder = order
+            def.frame = slider.card
+            def.slider = slider
+            api.sliders[def.id] = slider
+            api.byId[def.id] = def
         else
-            entry.btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            entry.btn.BackgroundTransparency = 0.96
-            entry.btn.TextColor3 = Color3.fromRGB(165, 173, 186)
-            entry.dot.BackgroundColor3 = Color3.fromRGB(88, 94, 106)
+            local button = makeAction(content, def)
+            button.LayoutOrder = order
+            def.frame = button
+            api.byId[def.id] = def
+        end
+        api.controls[#api.controls + 1] = def
+    end
+
+    api.controlsById = api.byId
+
+    -- Filtering ------------------------------------------------------------
+
+    local function applyFilter()
+        local query = string.lower(search.Text)
+        local visibleSections = {}
+        for _, def in ipairs(api.controls) do
+            if def.kind ~= "section" then
+                local tabOk = query ~= "" or def.tab == api.activeTab
+                local textOk = query == "" or string.find(string.lower(def.label), query, 1, true) ~= nil
+                local visible = tabOk and textOk
+                def.frame.Visible = visible
+                if visible then visibleSections[def.section] = true end
+            end
+        end
+        for name, frame in pairs(sectionFrames) do
+            frame.Visible = visibleSections[name] == true
         end
     end
-    row(ui.rows[1], state.flying, state.flying and tostring(state.speed) or nil)
-    row(ui.rows[2], state.invisible)
-    row(ui.rows[3], state.god)
-    row(ui.rows[4], state.esp, state.esp and tostring(state.espCount) or nil)
-    row(ui.rows[5], state.noclip)
-    row(ui.rows[6], state.speedMode, state.speedMode and tostring(state.walkSpeedValue) or nil)
-    row(ui.rows[7], state.antiAfk)
-    local active = (state.flying and 1 or 0) + (state.invisible and 1 or 0) + (state.god and 1 or 0)
-        + (state.esp and 1 or 0) + (state.noclip and 1 or 0) + (state.speedMode and 1 or 0) + (state.antiAfk and 1 or 0)
-    ui.statusLabel.Text = active > 0 and (active .. " active  ?  M minimize  ?  P save") or "idle  ?  M minimize  ?  P save"
-    ui.title.TextColor3 = Color3.fromRGB(240, 244, 250)
-end
 
-local function setSpeed(value)
-    if not ui then return 0 end
-    if state.speedMode then
-        local v = tonumber(value) or CONFIG.defaultWalkSpeed or 32
-        local minv = CONFIG.minWalkSpeed or 16
-        local maxv = CONFIG.maxWalkSpeed or 5000
-        v = math.clamp(math.round(v), minv, maxv)
-        state.walkSpeedValue = v
-        local alpha = (v - minv) / math.max(1, maxv - minv)
-        if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
-        if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
-        if ui.speedLabel then ui.speedLabel.Text = string.format("walk %d", v) end
-        if state.speedMode then stepSpeed() end
-        return v
+    local function styleTabs()
+        for index, button in ipairs(tabs) do
+            local active = index == api.activeTab
+            button.BackgroundColor3 = active and THEME.accent or THEME.panel
+            button.BackgroundTransparency = active and 0.78 or 0.3
+            button.TextColor3 = active and THEME.text or THEME.muted
+        end
+        applyFilter()
     end
-    local v = tonumber(value) or CONFIG.defaultSpeed or 60
-    local minv = CONFIG.minSpeed or 10
-    local maxv = CONFIG.maxSpeed or 5000
-    v = math.clamp(math.round(v), minv, maxv)
-    state.speed = v
-    local alpha = (v - minv) / math.max(1, maxv - minv)
-    if ui.fill then ui.fill.Size = UDim2.fromScale(alpha, 1) end
-    if ui.knob then ui.knob.Position = UDim2.new(alpha, 0, 0.5, 0) end
-    if ui.speedLabel then ui.speedLabel.Text = string.format("fly %d", v) end
-    return v
-end
 
-syncSpeedSlider = function()
-    if state.speedMode then
-        setSpeed(state.walkSpeedValue)
-    else
-        setSpeed(state.speed)
+    function api.setTab(index)
+        api.activeTab = index
+        styleTabs()
     end
-end
 
-local function safeCall(label, fn)
-    local ok, err = pcall(fn)
-    if not ok then
-        warn(string.format("[FlyUI] %s failed: %s", label, tostring(err)))
-        if ui and ui.statusLabel then
-            ui.statusLabel.TextColor3 = Color3.fromRGB(255, 120, 120)
-            ui.statusLabel.Text = string.format("%s failed: %s", label, tostring(err))
-            task.delay(3, function()
-                if ui and ui.statusLabel then
-                    ui.statusLabel.TextColor3 = Color3.fromRGB(120, 126, 136)
-                    if updateUI then updateUI() end
-                end
+    function api.setQuery(text)
+        search.Text = text
+        applyFilter()
+    end
+
+    search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
+
+    -- Rendering ------------------------------------------------------------
+
+    function api.setRow(row, on)
+        row.button:SetAttribute("on", on)
+        row.label.TextColor3 = on and THEME.text or THEME.muted
+        row.dot.BackgroundColor3 = on and (FEATURE_COLOR[row.id] or THEME.accent) or THEME.dim
+        TweenService:Create(row.button, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = on and THEME.rowOn or THEME.panel,
+            BackgroundTransparency = on and 0.18 or 0.3,
+        }):Play()
+        TweenService:Create(row.switch, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = on and THEME.accent or THEME.switchOff,
+        }):Play()
+        TweenService:Create(row.knob, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = on and UDim2.fromOffset(18, 2) or UDim2.fromOffset(2, 2),
+        }):Play()
+    end
+
+    function api.setSlider(def, value)
+        renderSlider(def, value)
+    end
+
+    local statusToken = 0
+    function api.status(text, kind)
+        statusToken += 1
+        local token = statusToken
+        statusLabel.Text = text
+        statusLabel.TextColor3 = kind == "error" and THEME.error
+            or kind == "warn" and THEME.warn
+            or kind == "ok" and THEME.ok
+            or THEME.muted
+        statusDot.BackgroundColor3 = kind == "error" and THEME.error
+            or kind == "warn" and THEME.warn
+            or kind == "ok" and THEME.ok
+            or THEME.dim
+        if kind then
+            task.delay(4, function()
+                if token == statusToken then refreshUI() end
             end)
         end
     end
-    return ok
-end
 
-local dragging = false
-local dragStart = nil
-local startPos = nil
-
-handle.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = main.Position
+    local toastFrame
+    function api.toast(text, kind)
+        if not gui then return end
+        if toastFrame then toastFrame:Destroy() end
+        local color = kind == "error" and THEME.error or kind == "warn" and THEME.warn or THEME.ok
+        local frame = new("Frame", {
+            Name = "Toast",
+            Size = UDim2.fromOffset(320, 34),
+            AnchorPoint = Vector2.new(0.5, 1),
+            Position = UDim2.new(0.5, 0, 1, -24),
+            BackgroundColor3 = THEME.panel,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 50,
+        }, gui)
+        corner(frame, 10)
+        local stroke = new("UIStroke", { Color = color, Transparency = 1, Thickness = 1 }, frame)
+        new("Frame", {
+            Name = "Dot",
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.fromOffset(14, 14),
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+        }, frame)
+        corner(frame.Dot, 3)
+        new("TextLabel", {
+            Name = "Text",
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(28, 0),
+            Size = UDim2.new(1, -40, 1, 0),
+            Font = Enum.Font.GothamMedium,
+            TextSize = 11,
+            TextColor3 = THEME.text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = text,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+        }, frame)
+        toastFrame = frame
+        TweenService:Create(frame, TweenInfo.new(0.15), { BackgroundTransparency = 0.06 }):Play()
+        TweenService:Create(stroke, TweenInfo.new(0.15), { Transparency = 0.35 }):Play()
+        task.delay(2.4, function()
+            if toastFrame ~= frame then return end
+            TweenService:Create(frame, TweenInfo.new(0.2), { BackgroundTransparency = 1 }):Play()
+            TweenService:Create(stroke, TweenInfo.new(0.2), { Transparency = 1 }):Play()
+            task.delay(0.25, function()
+                if toastFrame == frame then toastFrame = nil end
+                frame:Destroy()
+            end)
+        end)
     end
-end)
 
-connect(UserInputService.InputChanged, function(input)
-    if not dragging or not dragStart or not startPos then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        local delta = input.Position - dragStart
-        main.Position = UDim2.new(
-            startPos.X.Scale, startPos.X.Offset + delta.X,
-            startPos.Y.Scale, startPos.Y.Offset + delta.Y
-        )
+    api.applySlider = function(x)
+        local def = api.activeSlider
+        if not def then return end
+        local absolute = def.parts.track.AbsolutePosition
+        local width = def.parts.track.AbsoluteSize.X
+        if width <= 0 then return end
+        local alpha = math.clamp((x - absolute.X) / width, 0, 1)
+        local value = math.floor(def.min + (def.max - def.min) * alpha * alpha + 0.5)
+        if def.id == "fly" then
+            setFlySpeed(value)
+        else
+            setWalkSpeed(value)
+        end
     end
-end)
 
-connect(UserInputService.InputEnded, function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-        dragStart = nil
+    -- Tabs ----------------------------------------------------------------
+
+    styleTabs()
+
+    -- Window controls -----------------------------------------------------
+
+    minButton.Activated:Connect(function() setCollapsed(not S.collapsed) end)
+    closeButton.Activated:Connect(function()
+        if not S.collapsed then destroy() return end
+        setCollapsed(false)
+    end)
+
+    -- Drag ----------------------------------------------------------------
+
+    local dragging = false
+    local dragOffset = Vector2.new()
+    local function panelCenter()
+        local size = main.AbsoluteSize
+        return Vector2.new(main.AbsolutePosition.X + size.X / 2, main.AbsolutePosition.Y + size.Y / 2)
     end
-end)
+    local function movePanel(position)
+        local vp = viewport()
+        local size = main.AbsoluteSize
+        local target = position + dragOffset
+        local x = math.clamp(target.X, size.X / 2 + 8, vp.X - size.X / 2 - 8)
+        local y = math.clamp(target.Y, size.Y / 2 + 8, vp.Y - size.Y / 2 - 8)
+        main.Position = UDim2.fromOffset(x, y)
+    end
+    drag.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragOffset = panelCenter() - Vector2.new(input.Position.X, input.Position.Y)
+        end
+    end)
+    api.stopDrag = function() dragging = false end
+    api.isDragging = function() return dragging end
+    api.movePanel = movePanel
+    api.updateScale = updateScale
 
-local sliding = false
+    api.unmount = function()
+        if gui then
+            gui:Destroy()
+            gui = nil
+        end
+    end
 
-local function applySlider(input)
-    local absPos = track.AbsolutePosition
-    local width = track.AbsoluteSize.X
-    if width <= 0 then return end
-    local alpha = math.clamp((input.Position.X - absPos.X) / width, 0, 1)
-    local minv, maxv
-    if state.speedMode then
-        minv = CONFIG.minWalkSpeed or 16
-        maxv = CONFIG.maxWalkSpeed or 5000
+    return api
+end)()
+
+refreshUI = function()
+    if not UI then return end
+    for _, row in ipairs(UI.rows) do
+        UI.setRow(row, row.get())
+    end
+    UI.setSlider(UI.sliders.fly, S.speed)
+    UI.setSlider(UI.sliders.walk, S.walkSpeedValue)
+    local active = 0
+    for _, on in ipairs({ S.flying, S.invisible, S.god, S.esp, S.noclip, S.speedMode, S.antiAfk }) do
+        if on then active += 1 end
+    end
+    local text
+    if S.flying then
+        text = string.format("flying at %d  |  M minimise", S.speed)
+    elseif active > 0 then
+        text = string.format("%d active  |  M minimise  |  P save", active)
     else
-        minv = CONFIG.minSpeed or 10
-        maxv = CONFIG.maxSpeed or 5000
+        text = "idle  |  M minimise  |  P save"
     end
-    setSpeed(minv + alpha * (maxv - minv))
+    UI.status(text)
 end
 
-hit.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        sliding = true
-        applySlider(input)
-    end
-end)
+notify = function(text, kind)
+    if UI then UI.toast(text, kind) end
+end
 
-connect(UserInputService.InputChanged, function(input)
-    if not sliding then return end
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        applySlider(input)
-    end
-end)
+setCollapsed = function(on)
+    on = not not on
+    if on == S.collapsed then return end
+    S.collapsed = on
+    UI.body.Visible = not on
+    UI.minButton.Text = on and "+" or "-"
+    local target = on and COLLAPSED_SIZE or EXPANDED_SIZE
+    TweenService:Create(UI.main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = target,
+    }):Play()
+    task.delay(0.2, function()
+        if not UI then return end
+        local vp = viewport()
+        local size = UI.main.AbsoluteSize
+        local center = Vector2.new(UI.main.AbsolutePosition.X + size.X / 2, UI.main.AbsolutePosition.Y + size.Y / 2)
+        local x = math.clamp(center.X, size.X / 2 + 8, vp.X - size.X / 2 - 8)
+        local y = math.clamp(center.Y, size.Y / 2 + 8, vp.Y - size.Y / 2 - 8)
+        UI.main.Position = UDim2.fromOffset(x, y)
+    end)
+    return true
+end
 
-connect(UserInputService.InputEnded, function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        sliding = false
-    end
-end)
+-- 6. INPUT ----------------------------------------------------------------
 
-button.Activated:Connect(function() safeCall("FLY", toggleFly) end)
-invisButton.Activated:Connect(function() safeCall("INVIS", toggleInvisible) end)
-godButton.Activated:Connect(function() safeCall("GOD", toggleGodMode) end)
-espButton.Activated:Connect(function() safeCall("ESP", toggleEsp) end)
-noclipButton.Activated:Connect(function() safeCall("NOCLIP", toggleNoclip) end)
-speedModeButton.Activated:Connect(function() safeCall("SPEED", toggleSpeedMode) end)
-antiAfkButton.Activated:Connect(function() safeCall("ANTI-AFK", toggleAntiAfk) end)
-
-connect(UserInputService.InputBegan, function(input, gameProcessed)
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    -- "Focus bug" fix: gate on an actual text field, not on gameProcessed.
-    -- gameProcessed is true when any GUI (including this panel) sinks input,
-    -- which would silently eat hotkeys/movement. TextBox focus is the only
-    -- case where we must not steal keys from the player.
-    local focused = UserInputService:GetFocusedTextBox()
-    if focused then return end
-    if input.KeyCode == CONFIG.toggleKey then safeCall("FLY", toggleFly) return end
-    if input.KeyCode == CONFIG.invisKey then safeCall("INVIS", toggleInvisible) return end
-    if input.KeyCode == CONFIG.godKey then safeCall("GOD", toggleGodMode) return end
-    if input.KeyCode == CONFIG.espKey then safeCall("ESP", toggleEsp) return end
-    if input.KeyCode == CONFIG.noclipKey then safeCall("NOCLIP", toggleNoclip) return end
-    if input.KeyCode == CONFIG.speedKey then safeCall("SPEED", toggleSpeedMode) return end
-    if input.KeyCode == CONFIG.antiAfkKey then safeCall("ANTI-AFK", toggleAntiAfk) return end
-    if input.KeyCode == CONFIG.minimizeKey then safeCall("MINIMIZE", function() setCollapsed(not state.collapsed) end) return end
-    if input.KeyCode == CONFIG.saveKey then
-        safeCall("SAVE", function()
-            local ok, err = saveSettings()
-            if ui and ui.statusLabel then
-                ui.statusLabel.Text = ok and ("Saved -> " .. settingsFile) or ("Save failed: " .. tostring(err))
-            end
-        end)
-        return
+local function handleKeyDown(keyCode)
+    if UserInputService:GetFocusedTextBox() then return false end
+    local actions = {
+        [CONFIG.toggleKey] = { "FLY", toggleFly },
+        [CONFIG.invisKey] = { "INVIS", toggleInvisible },
+        [CONFIG.godKey] = { "GOD", toggleGodMode },
+        [CONFIG.espKey] = { "ESP", toggleEsp },
+        [CONFIG.noclipKey] = { "NOCLIP", toggleNoclip },
+        [CONFIG.speedKey] = { "SPEED", toggleSpeedMode },
+        [CONFIG.antiAfkKey] = { "ANTI-AFK", toggleAntiAfk },
+        [CONFIG.minimizeKey] = { "MINIMISE", function() return setCollapsed(not S.collapsed) end },
+        [CONFIG.saveKey] = { "SAVE", saveFromUI },
+        [CONFIG.loadKey] = { "LOAD", loadFromUI },
+    }
+    local entry = actions[keyCode]
+    if entry then
+        safeCall(entry[1], entry[2])
+        return true
     end
-    if input.KeyCode == CONFIG.loadKey then
-        safeCall("LOAD", function()
-            local ok = loadSettings()
-            if ui and ui.statusLabel then
-                ui.statusLabel.Text = ok and "Loaded settings" or "No saved settings"
-            end
-        end)
-        return
-    end
-    local action = KEYMAP[input.KeyCode]
+    local action = KEYMAP[keyCode]
     if action then
         keys[action] = true
+        return true
+    end
+    return false
+end
+
+connect(UserInputService.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.Keyboard then
+        handleKeyDown(input.KeyCode)
     end
 end)
 
 connect(UserInputService.InputEnded, function(input)
     local action = KEYMAP[input.KeyCode]
-    if action then
-        keys[action] = false
+    if action then keys[action] = false end
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        UI.stopDrag()
+        UI.activeSlider = nil
+    end
+end)
+
+connect(UserInputService.InputChanged, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        if UI.isDragging() then UI.movePanel(Vector2.new(input.Position.X, input.Position.Y)) end
+        if UI.activeSlider then UI.applySlider(input.Position.X) end
+    elseif input.UserInputType == Enum.UserInputType.Touch then
+        if UI.isDragging() then UI.movePanel(Vector2.new(input.Position.X, input.Position.Y)) end
+        if UI.activeSlider then UI.applySlider(input.Position.X) end
     end
 end)
 
 connect(UserInputService.WindowFocusReleased, function()
-    for name in pairs(keys) do
-        keys[name] = false
-    end
-    dragging = false
-    dragStart = nil
-    sliding = false
+    table.clear(keys)
+    UI.stopDrag()
+    UI.activeSlider = nil
 end)
 
+connect(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+    pcall(UI.updateScale)
+end)
+
+-- 7. CHARACTER LIFECYCLE --------------------------------------------------
+
 local function bindCharacter(char)
-    local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 10)
-    if not hum then return end
-    connect(hum.Died, function()
-        if state.flying then stopFly() end
-        if state.god then
-            hardenHumanoid(hum)
-            setHealthSafe(hum, math.max(hum.MaxHealth, 1))
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-        end
+    if not char then return end
+    local humanoid = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 10)
+    if not humanoid then return end
+    connectChar(humanoid.Died, function()
+        if S.flying then stopFly() end
+        if S.god then task.defer(pinGod) end
     end)
 end
 
@@ -1741,260 +2166,370 @@ if LocalPlayer.Character then
 end
 
 connect(LocalPlayer.CharacterAdded, function(char)
-    if state.flying then stopFly() end
+    if S.flying then stopFly() end
+    disconnectChar()
     stopInvisLoop()
-    stopProximityLoop()
-    table.clear(state.invisSnapshot)
-    table.clear(state.invisApplied)
     stopGodLoop()
     stopSpeedLoop()
+    if S.noclip then stopNoclip() end
+    table.clear(S.invisSnapshot)
+    table.clear(S.invisApplied)
+    table.clear(S.noclipSnapshot)
+    S.originalWalkSpeed = nil
+    S.espTick = 0
     bindCharacter(char)
-    if state.god then startGodLoop() end
-    if state.noclip then stepNoclip() end
-    if state.speedMode then
+    if S.god then startGodLoop() end
+    if S.speedMode then
         task.defer(function()
-            if state.speedMode and char.Parent then startSpeedLoop() end
+            if S.speedMode and LocalPlayer.Character == char then startSpeedLoop() end
         end)
     end
-    if state.invisible then
+    if S.invisible then
         task.defer(function()
-            if state.invisible and LocalPlayer.Character == char then
-                startInvisLoop()
-                startProximityLoop()
-            end
+            if S.invisible and LocalPlayer.Character == char then startInvisLoop() end
+        end)
+    end
+    if S.noclip then
+        task.defer(function()
+            if S.noclip and LocalPlayer.Character == char then startNoclip() end
         end)
     end
 end)
 
 connect(Players.PlayerRemoving, function(plr)
     destroyEsp(plr)
+    S.nearby[plr] = nil
 end)
 
-setSpeed(CONFIG.defaultSpeed)
-updateUI()
+-- 8. DESTROY + API --------------------------------------------------------
 
 destroy = function()
-    state.flying = false
-    state.invisible = false
-    state.god = false
-    state.esp = false
-    state.noclip = false
-    state.speedMode = false
-    if state.flyConn then
-        state.flyConn:Disconnect()
-        state.flyConn = nil
-    end
+    stopFly()
     stopInvisLoop()
-    stopProximityLoop()
     stopGodLoop()
     stopEspLoop()
     stopNoclip()
     stopSpeedLoop()
     stopAntiAfk()
     clearEsp()
-    for _, connection in ipairs(state.events) do
+    disconnectChar()
+    for _, connection in ipairs(connections) do
         pcall(function() connection:Disconnect() end)
     end
-    table.clear(state.events)
-    local hum, hrp = getParts()
-    if hum then
-        hum.PlatformStand = false
-        relaxHumanoid(hum)
-        pcall(function() hum.MaxHealth = 100 end)
-        if hum.Health > 100 then
-            setHealthSafe(hum, 100)
+    table.clear(connections)
+    local humanoid, root = getParts()
+    if humanoid then
+        humanoid.PlatformStand = false
+        relaxHumanoid(humanoid)
+        if humanoid.Health > humanoid.MaxHealth then
+            pcall(function() humanoid.Health = humanoid.MaxHealth end)
         end
     end
-    if hrp then hrp.AssemblyLinearVelocity = Vector3.zero end
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
     local char = getCharacter()
-    if char then
-        revealCharacter(char)
-        repairCharacter(char)
+    if char then revealCharacter(char) end
+    table.clear(S.invisSnapshot)
+    table.clear(S.invisApplied)
+    table.clear(S.humSnapshot)
+    table.clear(S.noclipSnapshot)
+    table.clear(S.nearby)
+    if UI then
+        UI.unmount()
+        UI = nil
     end
-    table.clear(state.invisSnapshot)
-    table.clear(state.invisApplied)
-    if gui then
-        gui:Destroy()
-        gui = nil
-    end
-    if genv.__FlyUI == M then
-        genv.__FlyUI = nil
-    end
+    gui = nil
+    if ENV.__FlyUI == M then ENV.__FlyUI = nil end
 end
-
-local settingsFile = "FlyUI_settings.json"
-
-local function readSettings()
-    if typeof(isfile) ~= "function" or typeof(readfile) ~= "function" then return nil end
-    if not isfile(settingsFile) then return nil end
-    local ok, raw = pcall(readfile, settingsFile)
-    if not ok or type(raw) ~= "string" or #raw == 0 then return nil end
-    local decoded
-    pcall(function() decoded = game:GetService("HttpService"):JSONDecode(raw) end)
-    return type(decoded) == "table" and decoded or nil
-end
-
-local function saveSettings()
-    if typeof(writefile) ~= "function" then return false, "writefile unavailable" end
-    local payload = {
-        speed = state.speed,
-        walkSpeedValue = state.walkSpeedValue,
-        invisible = state.invisible,
-        god = state.god,
-        esp = state.esp,
-        noclip = state.noclip,
-        speedMode = state.speedMode,
-        antiAfk = state.antiAfk,
-    }
-    local encoded
-    local ok = pcall(function() encoded = game:GetService("HttpService"):JSONEncode(payload) end)
-    if not ok then return false, "encode failed" end
-    local wrote, err = pcall(writefile, settingsFile, encoded)
-    if not wrote then return false, tostring(err) end
-    return true
-end
-
-local function loadSettings()
-    local saved = readSettings()
-    if not saved then return false end
-    if type(saved.walkSpeedValue) == "number" then
-        state.walkSpeedValue = math.clamp(math.round(saved.walkSpeedValue), CONFIG.minWalkSpeed, CONFIG.maxWalkSpeed)
-    end
-    if type(saved.speed) == "number" then
-        state.speed = math.clamp(math.round(saved.speed), CONFIG.minSpeed, CONFIG.maxSpeed)
-    end
-    pcall(function()
-        if saved.speedMode then setSpeedMode(true) end
-        if saved.antiAfk then setAntiAfk(true) end
-        if saved.noclip then setNoclip(true) end
-        if saved.esp then setEsp(true) end
-        if saved.invisible then setInvisible(true) end
-        if saved.god then setGodMode(true) end
-    end)
-    if syncSpeedSlider then syncSpeedSlider() end
-    if updateUI then updateUI() end
-    return true
-end
-
-local RUN_TESTS = false -- set true to print PASS/FAIL on load
-local function runSelfTests()
-    local function t(name, cond, exp, got)
-        print(string.format("[FlyUI TEST] %s | %s%s", cond and "PASS" or "FAIL", name, cond and "" or (" | expected="..tostring(exp).." got="..tostring(got))))
-    end
-    t("CONFIG.speedKey", CONFIG.speedKey == Enum.KeyCode.H, Enum.KeyCode.H, CONFIG.speedKey)
-    t("CONFIG.antiAfkKey", CONFIG.antiAfkKey == Enum.KeyCode.B, Enum.KeyCode.B, CONFIG.antiAfkKey)
-    t("CONFIG.defaultWalkSpeed number", type(CONFIG.defaultWalkSpeed) == "number", "number", type(CONFIG.defaultWalkSpeed))
-    t("walkSpeed bounds", (CONFIG.minWalkSpeed or 0) <= (CONFIG.defaultWalkSpeed or -1) and (CONFIG.defaultWalkSpeed or 999) <= (CONFIG.maxWalkSpeed or 0), "16<=32<=5000", tostring(CONFIG.minWalkSpeed).."<="..tostring(CONFIG.defaultWalkSpeed).."<="..tostring(CONFIG.maxWalkSpeed))
-    t("state.walkSpeedValue number", type(state.walkSpeedValue) == "number", "number", type(state.walkSpeedValue))
-    t("toggleSpeedMode function", type(toggleSpeedMode) == "function", "function", type(toggleSpeedMode))
-    t("toggleAntiAfk function", type(toggleAntiAfk) == "function", "function", type(toggleAntiAfk))
-    t("syncSpeedSlider function", type(syncSpeedSlider) == "function", "function", type(syncSpeedSlider))
-    local before = state.speedMode
-    local ok1, err1 = pcall(function() setSpeedMode(true) end)
-    t("setSpeedMode(true) no error", ok1, true, ok1 and true or err1)
-    local ok2, err2 = pcall(function() setSpeedMode(false) end)
-    t("setSpeedMode(false) no error", ok2, true, ok2 and true or err2)
-    t("speedMode restored", state.speedMode == before, before, state.speedMode)
-    local aBefore = state.antiAfk
-    local ok3, err3 = pcall(function() setAntiAfk(true) end)
-    t("setAntiAfk(true) no error", ok3, true, ok3 and true or err3)
-    local ok4, err4 = pcall(function() setAntiAfk(false) end)
-    t("setAntiAfk(false) no error", ok4, true, ok4 and true or err4)
-    t("antiAfk restored", state.antiAfk == aBefore, aBefore, state.antiAfk)
-    t("anti-AFK keepalive wired", state.antiAfkConn ~= nil or state.antiAfk == false, "no connection while off", tostring(state.antiAfkConn ~= nil))
-    t("afk config sane", (CONFIG.afkIdleSeconds or 0) >= 60 and (CONFIG.afkInterval or 0) >= 30, "idle>=60s interval>=30s", tostring(CONFIG.afkIdleSeconds) .. "/" .. tostring(CONFIG.afkInterval))
-    t("saveSettings function", type(saveSettings) == "function", "function", type(saveSettings))
-    t("loadSettings function", type(loadSettings) == "function", "function", type(loadSettings))
-    t("CONFIG.saveKey/loadKey", CONFIG.saveKey == Enum.KeyCode.P and CONFIG.loadKey == Enum.KeyCode.L, "P/L", tostring(CONFIG.saveKey) .. "/" .. tostring(CONFIG.loadKey))
-    local writeOk = typeof(writefile) == "function"
-    local roundTrip = false
-    if writeOk then
-        local before = state.walkSpeedValue
-        state.walkSpeedValue = 149
-        roundTrip = select(1, saveSettings()) == true
-        state.walkSpeedValue = before
-    end
-    t("saveSettings round-trip (executor fs)", (not writeOk) or roundTrip, "true or fs-unavailable", tostring(roundTrip))
-    t("brand label present", ui and ui.main and ui.main:FindFirstChild("Brand") ~= nil and type(ui.main.Brand.Text) == "string", "Brand TextButton", ui and ui.main and ui.main:FindFirstChild("Brand") and ui.main.Brand.Text or "missing")
-    t("panel centered", ui and ui.main and math.abs(ui.main.AnchorPoint.X - 0.5) < 1e-6 and math.abs(ui.main.Position.X.Scale - 0.5) < 1e-6, "anchor 0.5 / pos 0.5", ui and ui.main and tostring(ui.main.AnchorPoint))
-    local wasCollapsed = state.collapsed
-    local okC = pcall(function() setCollapsed(true) end)
-    local collapsedApplied = okC and state.collapsed == true and main.Size.X.Offset == 64 and button.Visible == false
-    pcall(function() setCollapsed(false) end)
-    t("collapse toggles pill", collapsedApplied and state.collapsed == false and button.Visible == true, "64x26 pill, body hidden", tostring(main.Size) .. " visible=" .. tostring(button.Visible))
-    state.collapsed = wasCollapsed
-    t("ui table populated", type(ui) == "table" and ui.main ~= nil and ui.fill ~= nil and ui.button ~= nil, "ui.main/ui.fill/ui.button non-nil", ui and ("main=" .. tostring(ui.main ~= nil) .. " fill=" .. tostring(ui.fill ~= nil)) or "ui=nil")
-    t("updateUI executes", (function() local ok, err = pcall(updateUI) return ok end)(), true, "no error")
-    t("setSpeed executes", (function() local ok = pcall(setSpeed, 42) return ok end)(), true, "no error")
-    local manifest = M and M.listButtons and M.listButtons() or {}
-    t("button manifest count", #manifest == 7, 7, #manifest)
-    for _, row in ipairs(manifest) do
-        t("button " .. row.feature, row.button ~= nil and type(row.text) == "string", row.feature .. " TextButton", row.button and row.text or "nil")
-    end
-    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-    t("LocalPlayer.Character.Humanoid resolved (live)", hum ~= nil, "Humanoid", hum and hum.ClassName or "nil")
-end
-if RUN_TESTS then task.defer(runSelfTests) end
 
 M = {
-    version = "1.8.8",
-    state = state,
+    version = CONFIG.version,
+    state = S,
     keys = keys,
     config = CONFIG,
     start = startFly,
     stop = stopFly,
     toggle = toggleFly,
-    tick = stepFly,
     computeMoveVector = computeMoveVector,
-    setSpeed = setSpeed,
-    getSpeed = function() return state.speed end,
-    isFlying = function() return state.flying end,
+    setFlySpeed = setFlySpeed,
+    getSpeed = function() return S.speed end,
+    isFlying = function() return S.flying end,
     setInvisible = setInvisible,
     toggleInvisible = toggleInvisible,
-    isInvisible = function() return state.invisible end,
+    isInvisible = function() return S.invisible end,
     setGodMode = setGodMode,
     toggleGodMode = toggleGodMode,
-    isGodMode = function() return state.god end,
+    isGodMode = function() return S.god end,
     setEsp = setEsp,
     toggleEsp = toggleEsp,
-    isEsp = function() return state.esp end,
+    isEsp = function() return S.esp end,
     setNoclip = setNoclip,
     toggleNoclip = toggleNoclip,
-    isNoclip = function() return state.noclip end,
+    isNoclip = function() return S.noclip end,
     setSpeedMode = setSpeedMode,
     toggleSpeedMode = toggleSpeedMode,
-    isSpeedMode = function() return state.speedMode end,
+    isSpeedMode = function() return S.speedMode end,
+    setWalkSpeed = setWalkSpeed,
     setAntiAfk = setAntiAfk,
     toggleAntiAfk = toggleAntiAfk,
-    isAntiAfk = function() return state.antiAfk end,
+    isAntiAfk = function() return S.antiAfk end,
     saveSettings = saveSettings,
     loadSettings = loadSettings,
-    setCollapsed = setCollapsed,
-    toggleCollapsed = function() return setCollapsed(not state.collapsed) end,
-    isCollapsed = function() return state.collapsed end,
-    listButtons = function()
-        local out = {}
-        for _, def in ipairs({
-            { "FLY", "F", ui.button },
-            { "INVIS", "I", ui.invisButton },
-            { "GOD", "G", ui.godButton },
-            { "ESP", "V", ui.espButton },
-            { "NOCLIP", "N", ui.noclipButton },
-            { "SPEED", "H", ui.speedModeButton },
-            { "ANTI-AFK", "B", ui.antiAfkButton },
-        }) do
-            table.insert(out, { feature = def[1], key = def[2], button = def[3], text = def[3] and def[3].Text })
-        end
-        return out
-    end,
+    allOff = allOff,
+    setCollapsed = function(on) return setCollapsed(on) end,
+    toggleCollapsed = function() return setCollapsed(not S.collapsed) end,
+    isCollapsed = function() return S.collapsed end,
+    keypress = handleKeyDown,
+    toast = function(text, kind) notify(text, kind) end,
     getGui = function() return gui end,
+    ui = function() return UI end,
     destroy = destroy,
 }
 
-genv.__FlyUI = M
+ENV.__FlyUI = M
+
+-- 9. SELF-TEST ------------------------------------------------------------
+
+local RUN_TESTS = false
+
+local function runSelfTests()
+    local pass, fail = 0, 0
+    local function check(name, fn)
+        local ok, err = pcall(fn)
+        if ok then
+            pass += 1
+            print(string.format("[FlyUI] PASS  %s", name))
+        else
+            fail += 1
+            warn(string.format("[FlyUI] FAIL  %s -> %s", name, tostring(err)))
+        end
+    end
+    local function expect(cond, fmt, ...)
+        if not cond then error(string.format(fmt, ...), 2) end
+    end
+
+    check("ui tree", function()
+        expect(UI ~= nil and UI.main ~= nil, "UI missing")
+        expect(UI.main:FindFirstChild("Header") ~= nil, "Header missing")
+        expect(UI.main.Body ~= nil and UI.main.Body.Content ~= nil, "content missing")
+        expect(#UI.rows == 7, "expected 7 toggle rows, got %d", #UI.rows)
+        expect(UI.sliders.fly ~= nil and UI.sliders.walk ~= nil, "sliders missing")
+        for _, row in ipairs(UI.rows) do
+            expect(row.button.ClassName == "TextButton", "row %s is not a button", row.id)
+        end
+    end)
+
+    check("collapse round trip", function()
+        local before = S.collapsed
+        setCollapsed(true)
+        expect(S.collapsed == true, "not collapsed")
+        expect(UI.body.Visible == false, "body still visible")
+        setCollapsed(false)
+        expect(S.collapsed == false, "not restored")
+        expect(UI.body.Visible == true, "body still hidden")
+        S.collapsed = before
+    end)
+
+    check("tab and search filter", function()
+        UI.setTab(2)
+        expect(UI.byId.esp.frame.Visible == true, "esp hidden on Player tab")
+        expect(UI.byId.fly.frame.Visible == false, "fly visible on Player tab")
+        UI.setQuery("esp")
+        expect(UI.byId.esp.frame.Visible == true, "esp filtered out")
+        expect(UI.byId.god.frame.Visible == false, "god visible with query esp")
+        UI.setQuery("")
+        UI.setTab(1)
+        expect(UI.byId.fly.frame.Visible == true, "fly hidden after reset")
+    end)
+
+    check("sliders update state", function()
+        local oldFly, oldWalk = S.speed, S.walkSpeedValue
+        setFlySpeed(123)
+        setWalkSpeed(222)
+        expect(S.speed == 123, "fly state %d", S.speed)
+        expect(S.walkSpeedValue == 222, "walk state %d", S.walkSpeedValue)
+        expect(UI.sliders.fly.parts.value.Text == "123", "fly label %s", UI.sliders.fly.parts.value.Text)
+        expect(UI.sliders.walk.parts.value.Text == "222", "walk label %s", UI.sliders.walk.parts.value.Text)
+        setFlySpeed(oldFly)
+        setWalkSpeed(oldWalk)
+    end)
+
+    check("fly drives the root", function()
+        local humanoid, root = getParts()
+        expect(humanoid ~= nil and root ~= nil, "no live character")
+        local oldSpeed = S.speed
+        setFlySpeed(60)
+        startFly()
+        expect(S.flying == true and S.flyConn ~= nil, "fly not started")
+        task.wait(0.1)
+        keys.forward = true
+        task.wait(0.2)
+        local velocity = root.AssemblyLinearVelocity.Magnitude
+        keys.forward = false
+        expect(humanoid.PlatformStand == true, "PlatformStand not set")
+        expect(velocity > 1, "velocity %.3f", velocity)
+        stopFly()
+        setFlySpeed(oldSpeed)
+        expect(S.flying == false and S.flyConn == nil, "fly not stopped")
+        expect(humanoid.PlatformStand == false, "PlatformStand not cleared")
+    end)
+
+    check("invis restores the rig", function()
+        local char = getCharacter()
+        expect(char ~= nil, "no live character")
+        local base = {}
+        for _, inst in ipairs(char:GetDescendants()) do
+            if inst:IsA("BasePart") then
+                base[inst] = {
+                    transparency = inst.Transparency,
+                    ltm = inst.LocalTransparencyModifier,
+                    canQuery = inst.CanQuery,
+                }
+            end
+        end
+        for _ = 1, 3 do
+            setInvisible(true)
+            task.wait(0.08)
+            setInvisible(false)
+            task.wait(0.08)
+        end
+        local bad = 0
+        for inst, want in pairs(base) do
+            if inst.Parent then
+                if math.abs(inst.Transparency - want.transparency) > 1e-3
+                    or math.abs(inst.LocalTransparencyModifier - want.ltm) > 1e-3
+                    or inst.CanQuery ~= want.canQuery then
+                    bad += 1
+                end
+            end
+        end
+        expect(bad == 0, "%d part(s) not restored", bad)
+        expect(next(S.invisSnapshot) == nil, "invisSnapshot not cleared")
+        expect(next(S.invisApplied) == nil, "invisApplied not cleared")
+    end)
+
+    check("god pins health and restores flags", function()
+        local humanoid = getHumanoid()
+        expect(humanoid ~= nil, "no humanoid")
+        local breakJoints = humanoid.BreakJointsOnDeath
+        setGodMode(true)
+        expect(humanoid.BreakJointsOnDeath == false, "BreakJointsOnDeath not disabled")
+        humanoid.Health = math.max(1, humanoid.MaxHealth * 0.5)
+        task.wait(0.35)
+        expect(humanoid.Health >= humanoid.MaxHealth - 0.01,
+            "health %.1f / %.1f", humanoid.Health, humanoid.MaxHealth)
+        setGodMode(false)
+        expect(humanoid.BreakJointsOnDeath == breakJoints, "BreakJointsOnDeath not restored")
+        expect(next(S.humSnapshot) == nil, "humSnapshot not cleared")
+    end)
+
+    check("noclip restores collisions", function()
+        local char = getCharacter()
+        expect(char ~= nil, "no live character")
+        local base = {}
+        for _, inst in ipairs(char:GetDescendants()) do
+            if inst:IsA("BasePart") then base[inst] = inst.CanCollide end
+        end
+        setNoclip(true)
+        task.wait(0.12)
+        local blocked = 0
+        for part in pairs(base) do
+            if part.Parent and part.CanCollide then blocked += 1 end
+        end
+        setNoclip(false)
+        task.wait(0.05)
+        local wrong = 0
+        for part, collide in pairs(base) do
+            if part.Parent and part.CanCollide ~= collide then wrong += 1 end
+        end
+        expect(blocked == 0, "%d part(s) still colliding while noclip", blocked)
+        expect(wrong == 0, "%d part(s) kept the noclip value", wrong)
+        expect(next(S.noclipSnapshot) == nil, "noclipSnapshot not cleared")
+    end)
+
+    check("esp lifecycle", function()
+        setEsp(false)
+        expect(S.esp == false, "ESP not off")
+        setEsp(true)
+        expect(S.esp == true, "ESP not on")
+        expect(S.espFolder ~= nil and S.espFolder.Parent ~= nil, "ESP_Folder missing")
+        task.wait(0.2)
+        setEsp(false)
+        expect(S.esp == false, "ESP not off")
+        expect(next(S.espObjects) == nil, "ESP objects not cleared")
+    end)
+
+    check("walk speed applies and restores", function()
+        local humanoid = getHumanoid()
+        expect(humanoid ~= nil, "no humanoid")
+        if S.speedMode then setSpeedMode(false) end
+        task.wait(0.05)
+        local before = humanoid.WalkSpeed
+        setWalkSpeed(77)
+        setSpeedMode(true)
+        task.wait(0.15)
+        expect(math.abs(humanoid.WalkSpeed - 77) < 0.5, "WalkSpeed %.1f", humanoid.WalkSpeed)
+        setSpeedMode(false)
+        task.wait(0.05)
+        expect(math.abs(humanoid.WalkSpeed - before) < 1,
+            "WalkSpeed %.1f, wanted %.1f", humanoid.WalkSpeed, before)
+    end)
+
+    check("anti-afk on and off", function()
+        setAntiAfk(true)
+        expect(S.antiAfk == true and S.antiAfkConn ~= nil, "Idled not connected")
+        setAntiAfk(false)
+        expect(S.antiAfkConn == nil, "Idled connection leaked")
+    end)
+
+    check("settings round trip", function()
+        if typeof(writefile) ~= "function" or typeof(isfile) ~= "function" then
+            return
+        end
+        local oldFly, oldWalk = S.speed, S.walkSpeedValue
+        setFlySpeed(321)
+        setWalkSpeed(222)
+        expect(saveSettings() == true, "save failed")
+        setFlySpeed(60)
+        setWalkSpeed(32)
+        expect(loadSettings() == true, "load failed")
+        expect(S.speed == 321, "loaded fly %d", S.speed)
+        expect(S.walkSpeedValue == 222, "loaded walk %d", S.walkSpeedValue)
+        setFlySpeed(oldFly)
+        setWalkSpeed(oldWalk)
+        pcall(saveSettings)
+    end)
+
+    check("keypress routes", function()
+        local collapsed = S.collapsed
+        expect(M.keypress(Enum.KeyCode.M) == true, "M not handled")
+        expect(S.collapsed ~= collapsed, "M did not toggle collapse")
+        M.keypress(Enum.KeyCode.M)
+        expect(S.collapsed == collapsed, "M did not restore")
+        expect(M.keypress(Enum.KeyCode.F) == true, "F not handled")
+        expect(S.flying == true, "F did not start fly")
+        M.keypress(Enum.KeyCode.F)
+        expect(S.flying == false, "F did not stop fly")
+    end)
+
+    allOff()
+    print(string.format("[FlyUI] tests: %d passed, %d failed", pass, fail))
+    return pass, fail
+end
+
+M.runTests = runSelfTests
+
+-- 10. STARTUP -------------------------------------------------------------
+
+setFlySpeed(S.speed)
+setWalkSpeed(S.walkSpeedValue)
+refreshUI()
 
 task.defer(function()
-    if loadSettings() and ui and ui.statusLabel then
-        ui.statusLabel.Text = "Loaded settings from " .. settingsFile
+    if RUN_TESTS then runSelfTests() end
+    if loadSettings() then
+        notify("Loaded " .. CONFIG.settingsFile, "ok")
     end
 end)
